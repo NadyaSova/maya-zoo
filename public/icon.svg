@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Временная иконка: простая мордочка хомяка. На шаге 8 заменить рисунком из renderAnimal. -->
+  <rect width="512" height="512" fill="#7CC46A"/>
+  <circle cx="170" cy="170" r="52" fill="#E8955A"/>
+  <circle cx="342" cy="170" r="52" fill="#E8955A"/>
+  <circle cx="170" cy="170" r="28" fill="#F7C9C2"/>
+  <circle cx="342" cy="170" r="28" fill="#F7C9C2"/>
+  <ellipse cx="256" cy="290" rx="150" ry="135" fill="#E8955A"/>
+  <ellipse cx="256" cy="330" rx="95" ry="80" fill="#FFF3E2"/>
+  <circle cx="205" cy="265" r="16" fill="#3A2A1E"/>
+  <circle cx="307" cy="265" r="16" fill="#3A2A1E"/>
+  <circle cx="210" cy="259" r="5" fill="#FFFFFF"/>
+  <circle cx="312" cy="259" r="5" fill="#FFFFFF"/>
+  <ellipse cx="256" cy="305" rx="14" ry="10" fill="#E0707A"/>
+  <circle cx="165" cy="315" r="22" fill="#F4A6A0" opacity="0.7"/>
+  <circle cx="347" cy="315" r="22" fill="#F4A6A0" opacity="0.7"/>
+</svg>
