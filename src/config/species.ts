@@ -1,5 +1,6 @@
 // Каталог зверьков: виды и раскраски. SPEC.md, раздел «Зверьки».
-// Новый вид — одна запись в SPECIES_LIST. Рисунки и палитры — в src/art/ (шаг 3).
+// Новый вид — одна запись в SPECIES_LIST и рисунок в src/art/ (палитры раскрасок — там же, по id раскраски).
+// Конфиг не импортирует рисунки: правила (src/logic/) пользуются им без Preact и SVG.
 
 export type Rarity = 'common' | 'rare';
 
@@ -32,6 +33,12 @@ const SPECIES_LIST = [
 ] as const satisfies readonly SpeciesConfig[];
 
 export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];
+
+/**
+ * id раскрасок вида. По нему рисунок вида (src/art/) задаёт палитры: Record<ColoringId<'hamster'>, …>.
+ * Новая раскраска здесь без палитры в рисунке — ошибка сборки, а не пустой зверёк.
+ */
+export type ColoringId<S extends SpeciesId> = Extract<(typeof SPECIES_LIST)[number], { id: S }>['colorings'][number]['id'];
 
 export const SPECIES: readonly (SpeciesConfig & { id: SpeciesId })[] = SPECIES_LIST;
 

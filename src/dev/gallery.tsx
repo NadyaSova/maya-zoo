@@ -1,0 +1,86 @@
+// Галерея зверьков: все раскраски всех видов во всех позах, здоровые и больные.
+// Только для разработки: npm run dev → http://localhost:5180/gallery.html. В сборку не попадает (сборка берёт index.html).
+
+import { Fragment, render } from 'preact';
+import { RARITY_WEIGHT, SPECIES } from '../config/species';
+import { Animal } from '../art/Animal';
+import { POSES, type Pose } from '../art/common';
+
+const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
+const RARITY_TITLE = { common: 'обычная', rare: 'редкая' } as const;
+
+function Gallery() {
+  return (
+    <main class="g">
+      <h1>Галерея зверьков</h1>
+      <p class="g-muted">Только для разработки. Правки в src/art/ видны здесь сразу, без перезагрузки.</p>
+
+      {SPECIES.map((s) => (
+        <section key={s.id}>
+          <h2>{s.title}</h2>
+          <div class="g-table" style={{ gridTemplateColumns: `150px repeat(${POSES.length * 2}, 1fr)` }}>
+            <div />
+            {POSES.map((pose) => (
+              <div key={pose} class="g-head" style={{ gridColumn: 'span 2' }}>
+                {POSE_TITLE[pose]}
+              </div>
+            ))}
+            {s.colorings.map((c) => (
+              <Fragment key={c.id}>
+                <div class="g-label">
+                  <b>{c.title}</b>
+                  <span class={c.rarity === 'rare' ? 'g-rare' : 'g-muted'}>
+                    {RARITY_TITLE[c.rarity]}, вес {RARITY_WEIGHT[c.rarity]}
+                  </span>
+                </div>
+                {POSES.flatMap((pose) =>
+                  [false, true].map((sick) => (
+                    <figure key={`${c.id}-${pose}-${sick}`} class="g-cell">
+                      <Animal species={s.id} coloring={c.id} pose={pose} sick={sick} />
+                      <figcaption>{sick ? 'болеет' : 'здоров'}</figcaption>
+                    </figure>
+                  )),
+                )}
+              </Fragment>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <section>
+        <h2>Как в вольере: 70 px на траве</h2>
+        <p class="g-muted">Самый мелкий размер в вольере. Больного должно быть видно с расстояния вытянутой руки.</p>
+        <div class="g-lawn">
+          {SPECIES.flatMap((s) =>
+            s.colorings.flatMap((c) =>
+              [false, true].map((sick) => <Animal key={`${s.id}-${c.id}-${sick}`} class="g-small" species={s.id} coloring={c.id} sick={sick} />),
+            ),
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+// Один элемент стилей на страницу: при правке файла Vite перезапускает модуль без перезагрузки,
+// и новый <style> добавлялся бы к старым.
+const style = document.getElementById('gallery-style') ?? Object.assign(document.createElement('style'), { id: 'gallery-style' });
+style.textContent = `
+  body { margin: 0; background: #fff8e7; color: #5a3e1b; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  .g { max-width: 1240px; margin: 0 auto; padding: 16px 16px 48px; }
+  .g h1 { margin: 0 0 4px; font-size: 24px; }
+  .g h2 { margin: 20px 0 8px; font-size: 20px; }
+  .g-muted { color: #9a8467; font-size: 13px; margin: 0; }
+  .g-rare { color: #c98a00; font-weight: 700; font-size: 13px; }
+  .g-table { display: grid; gap: 6px; align-items: center; }
+  .g-head { text-align: center; font-weight: 700; padding: 4px; border-bottom: 2px solid #e8d9b5; }
+  .g-label { display: flex; flex-direction: column; gap: 2px; }
+  .g-cell { margin: 0; text-align: center; background: #e6f4dc; border-radius: 12px; padding: 4px; }
+  .g-cell svg { display: block; width: 100%; height: auto; }
+  .g-cell figcaption { font-size: 12px; color: #9a8467; }
+  .g-lawn { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; border-radius: 16px; background: linear-gradient(180deg, #a8dc8c, #7cc46a); }
+  .g-small { width: 70px; height: 70px; }
+`;
+document.head.append(style);
+
+render(<Gallery />, document.getElementById('gallery')!);

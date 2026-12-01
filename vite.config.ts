@@ -8,6 +8,8 @@ const base = process.env.BASE_PATH ?? '/';
 
 export default defineConfig({
   base,
+  // 5173 занят «Просветом». strictPort: если порт занят, сразу ошибка, а не тихий переезд на соседний.
+  server: { port: 5180, strictPort: true },
   plugins: [
     preact(),
     VitePWA({
