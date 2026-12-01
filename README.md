@@ -32,13 +32,25 @@ npm run preview    # посмотреть сборку
 - `src/app.tsx` — главный экран
 - `src/config/` — задания (`tasks.ts`) и каталог зверьков с раскрасками (`species.ts`)
 - `src/model/` — типы состояния (`types.ts`), пустой зоопарк и номер формата `STATE_VERSION` (`state.ts`)
-- `src/logic/days.ts` — день приложения (сутки с 04:00)
+- `src/logic/days.ts` — день приложения (сутки с 04:00), следующий и предыдущий день, разница в днях
+- `src/logic/rules.ts` — правила: пропуски и болезнь, награда, лечение; `src/logic/rng.ts` — генератор случайных чисел для тестов
 - `src/storage/` — IndexedDB (`db.ts`), загрузка и сохранение (`repo.ts`), проверка и миграции состояния (`migrate.ts`), резервная копия (`backup.ts`), браузер: persist и скачивание (`browser.ts`), консоль `window.mayaZoo` (`console.ts`)
 - `src/styles.css` — стили
 - `public/icon.svg` — иконка приложения (PNG-иконки генерируются при сборке по `pwa-assets.config.ts`)
 - `vite.config.ts` — сборка, manifest, тесты (часовой пояс `Asia/Jerusalem`)
 
 ## Статус
+
+**Шаг 2 — логика дня, болезни и наград: сделано (01.12.2026).**
+
+- `src/logic/days.ts`: `dayKey(now)`, `nextDay`, `prevDay`, `daysBetween`. Даты складываются в UTC, поэтому перевод часов их не сдвигает.
+- `src/logic/rules.ts` — чистые функции: время и генератор случайных чисел приходят параметрами, входное состояние не меняется.
+  - `processMissedDays(state, now, rng)` — дни после `lastProcessedDay` до вчерашнего: за каждое невыполненное ежедневное задание болеет случайный здоровый зверёк, если здоровых нет — запись с `animalId: null`. Повторный вызов ничего не меняет.
+  - `canComplete(state, taskId, now)`, `completeTask(state, taskId, now, rng)` → `{ state, reward }`: сначала пропуски, потом награда (больных больше, чем лекарств, — лекарство, иначе зверёк). Таймер этого задания снимается.
+  - `healAnimal(state, animalId, now)`, `rollColoring(species, rng)`.
+  - Ошибки — `RuleError` с кодом: `already-done`, `no-medicine`, `not-sick`, `no-animal`, `unknown-task`.
+- Защита для шага 5: если таймер закончился, а награда ещё не выдана, `processMissedDays` не трогает день окончания таймера и следующие дни. Иначе душ, законченный вчера в 23:59, засчитался бы пропуском. Порядок на шаге 5: `completeTask(state, taskId, timerEndsAt(timer), rng)`, потом `processMissedDays(state, now, rng)`.
+- Проверено: `npm test` — 67 тестов (45 новых в `src/logic/days.test.ts` и `src/logic/rules.test.ts`), включая границу 03:59/04:00 в дни перевода часов в Израиле (27.03 и 25.10.2026); `npm run build`. Интерфейс правила пока не использует (шаг 4).
 
 **Шаг 1 — модель данных и хранилище: сделано (01.12.2026).**
 

@@ -1,0 +1,376 @@
+import { describe, expect, it } from 'vitest';
+import { findSpecies } from '../config/species';
+import type { TaskId } from '../config/tasks';
+import { createInitialState } from '../model/state';
+import type { Animal, Completion, ZooState } from '../model/types';
+import { migrate } from '../storage/migrate';
+import { dayKey } from './days';
+import { createRng } from './rng';
+import { canComplete, completeTask, healAnimal, processMissedDays, rollColoring, RuleError } from './rules';
+
+/** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
+const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+/** День первого запуска во всех тестах — 01.12.2026. */
+const FIRST = at(2026, 12, 1, 10);
+const rng = (seed = 1) => createRng(seed);
+
+function animal(i: number, patch: Partial<Animal> = {}): Animal {
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, ...patch };
+}
+
+/** Зоопарк, открытый впервые 01.12.2026: healthy здоровых и sick больных зверьков. */
+function zoo(healthy: number, opts: { sick?: number; medicines?: number; completions?: Completion[] } = {}): ZooState {
+  const sick = opts.sick ?? 0;
+  return {
+    ...createInitialState(FIRST),
+    animals: [
+      ...Array.from({ length: healthy }, (_, i) => animal(i)),
+      ...Array.from({ length: sick }, (_, i) => animal(100 + i, { sick: true, sickSince: '2026-12-01' })),
+    ],
+    medicines: opts.medicines ?? 0,
+    completions: opts.completions ?? [],
+  };
+}
+
+function done(taskId: TaskId, day: string): Completion {
+  return { id: `c-${taskId}-${day}`, taskId, day, completedAt: FIRST, reward: { kind: 'medicine' } };
+}
+
+const sickCount = (s: ZooState) => s.animals.filter((a) => a.sick).length;
+
+/** Замораживает состояние целиком: любая попытка изменить его в функции — ошибка. */
+function frozen<T>(x: T): T {
+  if (typeof x === 'object' && x !== null) {
+    Object.values(x).forEach(frozen);
+    Object.freeze(x);
+  }
+  return x;
+}
+
+function errorCode(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof RuleError) return e.code;
+    throw e;
+  }
+  return undefined;
+}
+
+describe('пропуски и болезнь', () => {
+  it('3 дня без душа и посуды при 10 здоровых → 6 больных', () => {
+    const s = processMissedDays(zoo(10), at(2026, 12, 5, 10), rng());
+    expect(sickCount(s)).toBe(6);
+    expect(s.lastProcessedDay).toBe('2026-12-04');
+    expect(s.sicknessEvents.map((e) => `${e.day} ${e.taskId}`)).toEqual([
+      '2026-12-02 shower',
+      '2026-12-02 dishes',
+      '2026-12-03 shower',
+      '2026-12-03 dishes',
+      '2026-12-04 shower',
+      '2026-12-04 dishes',
+    ]);
+    // Каждый пропуск — свой зверёк, день болезни совпадает с днём пропуска.
+    const ids = s.sicknessEvents.map((e) => e.animalId);
+    expect(new Set(ids).size).toBe(6);
+    for (const e of s.sicknessEvents) {
+      expect(s.animals.find((a) => a.id === e.animalId)).toMatchObject({ sick: true, sickSince: e.day });
+    }
+  });
+
+  it('3 дня пропусков при 2 здоровых → 2 больных, остальные пропуски записаны с animalId = null', () => {
+    const s = processMissedDays(zoo(2), at(2026, 12, 5, 10), rng());
+    expect(sickCount(s)).toBe(2);
+    expect(s.sicknessEvents).toHaveLength(6);
+    expect(s.sicknessEvents.filter((e) => e.animalId === null)).toHaveLength(4);
+    // Первыми заболевают те, кто был здоров в первый пропущенный день.
+    expect(s.sicknessEvents.slice(0, 2).every((e) => e.animalId !== null)).toBe(true);
+  });
+
+  it('пропуски при пустом вольере только записываются', () => {
+    const s = processMissedDays(zoo(0), at(2026, 12, 3, 10), rng());
+    expect(s.animals).toEqual([]);
+    expect(s.sicknessEvents).toEqual([
+      { day: '2026-12-02', taskId: 'shower', animalId: null },
+      { day: '2026-12-02', taskId: 'dishes', animalId: null },
+    ]);
+  });
+
+  it('день первого запуска не штрафуется', () => {
+    const start = zoo(5);
+    // Весь первый день и ночь до 04:00 следующего — без изменений.
+    expect(processMissedDays(start, at(2026, 12, 2, 10), rng())).toBe(start);
+    expect(processMissedDays(start, at(2026, 12, 3, 3, 59), rng())).toBe(start);
+    // В 04:00 03.12 закончился 02.12 — он уже штрафуется, 01.12 — нет.
+    const s = processMissedDays(start, at(2026, 12, 3, 4, 0), rng());
+    expect(s.sicknessEvents.map((e) => e.day)).toEqual(['2026-12-02', '2026-12-02']);
+  });
+
+  it('повторная обработка того же дня ничего не меняет', () => {
+    const now = at(2026, 12, 5, 10);
+    const once = processMissedDays(zoo(10), now, rng(1));
+    expect(processMissedDays(once, now, rng(2))).toBe(once);
+    expect(processMissedDays(once, at(2026, 12, 5, 23, 59), rng(3))).toBe(once);
+    expect(processMissedDays(once, at(2026, 12, 6, 3, 59), rng(4))).toBe(once);
+  });
+
+  it('обработка по дням даёт столько же больных, сколько за один раз', () => {
+    let s = zoo(10);
+    for (let d = 2; d <= 5; d++) s = processMissedDays(s, at(2026, 12, d, 4, 0), rng(d));
+    expect(sickCount(s)).toBe(6);
+    expect(s.sicknessEvents).toHaveLength(6);
+  });
+
+  it('неделя без приложения — все 7 дней сразу', () => {
+    const s = processMissedDays(zoo(20), at(2026, 12, 9, 8), rng());
+    expect(s.lastProcessedDay).toBe('2026-12-08');
+    expect(s.sicknessEvents).toHaveLength(14);
+    expect(sickCount(s)).toBe(14);
+  });
+
+  it('каждое задание считается отдельно; домашка не ежедневная', () => {
+    const s = processMissedDays(
+      zoo(10, { completions: [done('shower', '2026-12-02'), done('homework', '2026-12-03')] }),
+      at(2026, 12, 4, 10),
+      rng(),
+    );
+    expect(s.sicknessEvents.map((e) => `${e.day} ${e.taskId}`)).toEqual([
+      '2026-12-02 dishes',
+      '2026-12-03 shower',
+      '2026-12-03 dishes',
+    ]);
+  });
+
+  it('больной остаётся больным, второй раз не заражается', () => {
+    const s = processMissedDays(zoo(1, { sick: 1 }), at(2026, 12, 3, 10), rng());
+    expect(s.animals).toEqual([animal(0, { sick: true, sickSince: '2026-12-02' }), animal(100, { sick: true, sickSince: '2026-12-01' })]);
+    expect(s.sicknessEvents.map((e) => e.animalId)).toEqual(['a0', null]);
+  });
+
+  it('часы отведены назад — ничего не происходит', () => {
+    const later = processMissedDays(zoo(10), at(2026, 12, 5, 10), rng());
+    expect(processMissedDays(later, at(2026, 12, 2, 10), rng())).toBe(later);
+  });
+
+  it('заболевает случайный зверёк: разные сиды — разные зверьки', () => {
+    const victims = new Set(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => processMissedDays(zoo(10), at(2026, 12, 3, 10), rng(seed)).sicknessEvents[0]!.animalId),
+    );
+    expect(victims.size).toBeGreaterThan(3);
+  });
+
+  it('входное состояние не меняется, результат проходит проверку хранилища', () => {
+    const input = frozen(zoo(3));
+    const s = processMissedDays(input, at(2026, 12, 5, 10), rng());
+    expect(migrate(s)).toEqual(s);
+  });
+});
+
+describe('выполнение задания', () => {
+  const today = at(2026, 12, 1, 18);
+
+  it('душ нельзя выполнить дважды за день, домашку — можно', () => {
+    let s = completeTask(zoo(0), 'shower', today, rng()).state;
+    expect(canComplete(s, 'shower', today)).toBe(false);
+    expect(errorCode(() => completeTask(s, 'shower', today, rng()))).toBe('already-done');
+    // Посуда — отдельное задание.
+    expect(canComplete(s, 'dishes', today)).toBe(true);
+
+    for (let i = 0; i < 3; i++) {
+      expect(canComplete(s, 'homework', today)).toBe(true);
+      s = completeTask(s, 'homework', today + i, rng(i)).state;
+    }
+    expect(s.completions.filter((c) => c.taskId === 'homework')).toHaveLength(3);
+  });
+
+  it('ночью до 04:00 душ ещё засчитан за вчера; с 04:00 — снова можно', () => {
+    const s = completeTask(zoo(0), 'shower', today, rng()).state;
+    expect(canComplete(s, 'shower', at(2026, 12, 2, 3, 59))).toBe(false);
+    expect(canComplete(s, 'shower', at(2026, 12, 2, 4, 0))).toBe(true);
+  });
+
+  it('душ в 03:59 засчитан во вчерашний день', () => {
+    const t = at(2026, 12, 3, 3, 59);
+    const { state, reward } = completeTask(zoo(0), 'shower', t, rng());
+    expect(state.completions).toEqual([{ id: expect.any(String), taskId: 'shower', day: '2026-12-02', completedAt: t, reward }]);
+  });
+
+  it('неизвестное задание — ошибка', () => {
+    expect(canComplete(zoo(0), 'sleep' as TaskId, today)).toBe(false);
+    expect(errorCode(() => completeTask(zoo(0), 'sleep' as TaskId, today, rng()))).toBe('unknown-task');
+  });
+
+  it('входное состояние не меняется, результат проходит проверку хранилища', () => {
+    const input = frozen(zoo(2, { sick: 1 }));
+    const { state } = completeTask(input, 'homework', at(2026, 12, 4, 10), rng());
+    expect(migrate(state)).toEqual(state);
+  });
+});
+
+describe('награда', () => {
+  const today = at(2026, 12, 1, 18);
+  const reward = (s: ZooState) => completeTask(s, 'homework', today, rng());
+
+  it('больных нет → новый зверёк', () => {
+    const { state, reward: r } = reward(zoo(0));
+    expect(r.kind).toBe('animal');
+    expect(state.medicines).toBe(0);
+    const a = state.animals[0]!;
+    expect(r).toEqual({ kind: 'animal', animalId: a.id });
+    expect(a).toMatchObject({ species: 'hamster', createdAt: today, sick: false, sickSince: null });
+    expect(findSpecies(a.species)!.colorings.map((c) => c.id)).toContain(a.coloring);
+    expect(a.x).toBeGreaterThanOrEqual(0);
+    expect(a.x).toBeLessThan(1);
+    expect(a.y).toBeGreaterThanOrEqual(0);
+    expect(a.y).toBeLessThan(1);
+  });
+
+  it('больных больше, чем лекарств → лекарство', () => {
+    const one = reward(zoo(3, { sick: 1 }));
+    expect(one.reward).toEqual({ kind: 'medicine' });
+    expect(one.state.medicines).toBe(1);
+    expect(one.state.animals).toHaveLength(4);
+
+    expect(reward(zoo(0, { sick: 2, medicines: 1 })).reward).toEqual({ kind: 'medicine' });
+  });
+
+  it('4 больных и 4 лекарства → зверёк', () => {
+    const { state, reward: r } = reward(zoo(0, { sick: 4, medicines: 4 }));
+    expect(r.kind).toBe('animal');
+    expect(state.medicines).toBe(4);
+    expect(state.animals).toHaveLength(5);
+  });
+
+  it('лекарств никогда не больше, чем больных', () => {
+    let s = zoo(0, { sick: 3 });
+    const kinds: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = completeTask(s, 'homework', today + i, rng(i));
+      s = r.state;
+      kinds.push(r.reward.kind);
+      expect(s.medicines).toBeLessThanOrEqual(sickCount(s));
+    }
+    expect(kinds).toEqual(['medicine', 'medicine', 'medicine', 'animal', 'animal', 'animal']);
+  });
+
+  it('сначала пропуски, потом награда', () => {
+    // 2 здоровых, 02.12 пропущены душ и посуда → 2 больных → награда 03.12 — лекарство, а не зверёк.
+    const { state, reward: r } = completeTask(zoo(2), 'shower', at(2026, 12, 3, 10), rng());
+    expect(state.sicknessEvents).toHaveLength(2);
+    expect(sickCount(state)).toBe(2);
+    expect(r).toEqual({ kind: 'medicine' });
+    expect(state.lastProcessedDay).toBe('2026-12-02');
+  });
+
+  it('новый зверёк после пропусков здоров', () => {
+    const { state } = completeTask(zoo(0), 'homework', at(2026, 12, 4, 10), rng());
+    expect(state.sicknessEvents).toHaveLength(4);
+    expect(state.animals).toHaveLength(1);
+    expect(state.animals[0]!.sick).toBe(false);
+  });
+
+  it('id зверьков и выполнений не повторяются', () => {
+    let s = zoo(0);
+    for (let i = 0; i < 50; i++) s = completeTask(s, 'homework', today, rng(7)).state;
+    expect(new Set(s.animals.map((a) => a.id)).size).toBe(50);
+    expect(new Set(s.completions.map((c) => c.id)).size).toBe(50);
+  });
+});
+
+describe('раскраска', () => {
+  const hamster = findSpecies('hamster')!;
+
+  it('по весам 10 : 10 : 2', () => {
+    // Сумма весов 22: [0, 10) — рыжий, [10, 20) — белый, [20, 22) — серый треугольник.
+    expect(rollColoring(hamster, () => 0).id).toBe('ginger');
+    expect(rollColoring(hamster, () => 9.9 / 22).id).toBe('ginger');
+    expect(rollColoring(hamster, () => 10 / 22).id).toBe('white');
+    expect(rollColoring(hamster, () => 19.9 / 22).id).toBe('white');
+    expect(rollColoring(hamster, () => 20 / 22).id).toBe('gray-triangle');
+    expect(rollColoring(hamster, () => 0.999999).id).toBe('gray-triangle');
+  });
+
+  it('редкая выпадает примерно в 1 случае из 11', () => {
+    const r = rng(42);
+    const n = 22_000;
+    let rare = 0;
+    for (let i = 0; i < n; i++) if (rollColoring(hamster, r).rarity === 'rare') rare++;
+    expect(rare / n).toBeGreaterThan(0.08);
+    expect(rare / n).toBeLessThan(0.1);
+  });
+});
+
+describe('таймер', () => {
+  /** Душ запущен 03.12 в 23:58, 5 минут: закончился 04.12 в 00:03 — это ещё день 03.12. */
+  const timer = { taskId: 'shower' as const, startedAt: at(2026, 12, 3, 23, 58), durationSec: 300 };
+  const end = timer.startedAt + 300_000;
+
+  it('закончившийся, но не засчитанный таймер не даёт оштрафовать день его окончания', () => {
+    const now = at(2026, 12, 6, 10);
+    const s = processMissedDays({ ...zoo(10), activeTimer: timer }, now, rng());
+    expect(s.lastProcessedDay).toBe('2026-12-02');
+
+    const done = completeTask(s, 'shower', end, rng());
+    expect(done.state.activeTimer).toBeNull();
+    expect(done.state.completions[0]).toMatchObject({ taskId: 'shower', day: '2026-12-03', completedAt: end });
+
+    const after = processMissedDays(done.state, now, rng());
+    expect(after.lastProcessedDay).toBe('2026-12-05');
+    expect(after.sicknessEvents.map((e) => `${e.day} ${e.taskId}`)).toEqual([
+      '2026-12-02 shower',
+      '2026-12-02 dishes',
+      '2026-12-03 dishes',
+      '2026-12-04 shower',
+      '2026-12-04 dishes',
+      '2026-12-05 shower',
+      '2026-12-05 dishes',
+    ]);
+  });
+
+  it('таймер через 04:00 засчитывается в день окончания', () => {
+    const start = at(2026, 12, 3, 3, 57);
+    const { state } = completeTask(zoo(0), 'shower', start + 300_000, rng());
+    expect(state.completions[0]!.day).toBe('2026-12-03');
+    expect(dayKey(start)).toBe('2026-12-02');
+  });
+
+  it('идущий таймер не мешает обработке пропусков', () => {
+    const now = at(2026, 12, 3, 10);
+    const s = processMissedDays({ ...zoo(10), activeTimer: { taskId: 'dishes', startedAt: now - 60_000, durationSec: 120 } }, now, rng());
+    expect(s.lastProcessedDay).toBe('2026-12-02');
+    expect(s.sicknessEvents).toHaveLength(2);
+  });
+
+  it('выполнение другого задания таймер не снимает', () => {
+    const s = { ...zoo(0), activeTimer: timer };
+    expect(completeTask(s, 'homework', at(2026, 12, 3, 23, 59), rng()).state.activeTimer).toEqual(timer);
+  });
+});
+
+describe('лечение', () => {
+  const now = at(2026, 12, 2, 18);
+
+  it('тратит лекарство и снимает болезнь', () => {
+    const input = frozen(zoo(1, { sick: 2, medicines: 2 }));
+    const s = healAnimal(input, 'a100', now);
+    expect(s.medicines).toBe(1);
+    expect(s.animals.find((a) => a.id === 'a100')).toMatchObject({ sick: false, sickSince: null });
+    expect(s.animals.find((a) => a.id === 'a101')).toMatchObject({ sick: true });
+    expect(s.healEvents).toEqual([{ animalId: 'a100', healedAt: now }]);
+    expect(migrate(s)).toEqual(s);
+  });
+
+  it('без лекарств — ошибка', () => {
+    expect(errorCode(() => healAnimal(zoo(0, { sick: 1 }), 'a100', now))).toBe('no-medicine');
+  });
+
+  it('здоровый зверёк — ошибка, лекарство не тратится', () => {
+    const s = zoo(1, { sick: 1, medicines: 1 });
+    expect(errorCode(() => healAnimal(s, 'a0', now))).toBe('not-sick');
+    expect(s.medicines).toBe(1);
+  });
+
+  it('нет такого зверька — ошибка', () => {
+    expect(errorCode(() => healAnimal(zoo(0, { sick: 1, medicines: 1 }), 'nobody', now))).toBe('no-animal');
+  });
+});
