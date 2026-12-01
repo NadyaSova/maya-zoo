@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialState } from '../model/state';
+import { migrate } from '../storage/migrate';
+import { addTestAnimals, makeSick } from './debug';
+import { createRng } from './rng';
+
+const NOW = new Date(2026, 11, 1, 12, 0).getTime();
+
+describe('addTestAnimals', () => {
+  it('добавляет здоровых зверьков с разными id, состояние проходит проверку', () => {
+    const before = createInitialState(NOW);
+    const after = addTestAnimals(before, 30, NOW, createRng(1));
+    expect(after.animals).toHaveLength(30);
+    expect(new Set(after.animals.map((a) => a.id)).size).toBe(30);
+    expect(after.animals.every((a) => !a.sick)).toBe(true);
+    expect(() => migrate(after)).not.toThrow();
+    expect(before.animals).toHaveLength(0);
+    expect(after.completions).toEqual([]);
+  });
+
+  it('отказывает на дробном и отрицательном числе', () => {
+    const s = createInitialState(NOW);
+    expect(() => addTestAnimals(s, -1, NOW, createRng(1))).toThrow();
+    expect(() => addTestAnimals(s, 1.5, NOW, createRng(1))).toThrow();
+  });
+});
+
+describe('makeSick', () => {
+  it('болеют только здоровые, не больше, чем есть; история не меняется', () => {
+    const s = addTestAnimals(createInitialState(NOW), 2, NOW, createRng(2));
+    const sick = makeSick(s, 3, NOW, createRng(3));
+    expect(sick.animals.filter((a) => a.sick)).toHaveLength(2);
+    expect(sick.sicknessEvents).toEqual([]);
+    expect(() => migrate(sick)).not.toThrow();
+    expect(s.animals.some((a) => a.sick)).toBe(false);
+  });
+
+  it('уже больные не считаются', () => {
+    const s = addTestAnimals(createInitialState(NOW), 5, NOW, createRng(4));
+    const once = makeSick(s, 2, NOW, createRng(5));
+    const twice = makeSick(once, 2, NOW, createRng(6));
+    expect(twice.animals.filter((a) => a.sick)).toHaveLength(4);
+  });
+});

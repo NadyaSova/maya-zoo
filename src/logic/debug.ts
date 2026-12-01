@@ -1,0 +1,52 @@
+// Отладка: тестовые зверьки и болезнь без пропусков. Не правила игры — история (completions,
+// sicknessEvents) не меняется, чтобы статистика не показывала выдуманных выполнений и пропусков.
+// Используется из консоли (window.mayaZoo), позже — из отладочной панели.
+
+import { SPECIES } from '../config/species';
+import type { Animal, ZooState } from '../model/types';
+import { dayKey } from './days';
+import { pickFrom, type Rng } from './rng';
+import { rollColoring } from './rules';
+
+/** Добавляет n здоровых зверьков: вид равновероятно, раскраска по весам, случайное место. */
+export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
+  checkCount(n);
+  const taken = new Set(state.animals.map((a) => a.id));
+  const added: Animal[] = [];
+  for (let i = 0; i < n; i++) {
+    const species = pickFrom(SPECIES, rng);
+    let id: string;
+    do id = `test-${now.toString(36)}-${Math.floor(rng() * 36 ** 6).toString(36)}`;
+    while (taken.has(id));
+    taken.add(id);
+    added.push({
+      id,
+      species: species.id,
+      coloring: rollColoring(species, rng).id,
+      createdAt: now,
+      sick: false,
+      sickSince: null,
+      x: rng(),
+      y: rng(),
+    });
+  }
+  return { ...state, animals: [...state.animals, ...added] };
+}
+
+/** Делает больными n случайных здоровых зверьков (сколько есть, если здоровых меньше). */
+export function makeSick(state: ZooState, n: number, now: number, rng: Rng): ZooState {
+  checkCount(n);
+  const today = dayKey(now);
+  const animals = [...state.animals];
+  for (let k = 0; k < n; k++) {
+    const healthy = animals.flatMap((a, i) => (a.sick ? [] : [i]));
+    if (healthy.length === 0) break;
+    const i = pickFrom(healthy, rng);
+    animals[i] = { ...animals[i]!, sick: true, sickSince: today };
+  }
+  return { ...state, animals };
+}
+
+function checkCount(n: number): void {
+  if (!Number.isInteger(n) || n < 0) throw new Error(`Нужно целое число от 0, а не ${n}`);
+}

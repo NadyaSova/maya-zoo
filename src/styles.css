@@ -51,7 +51,89 @@ body {
 .enclosure {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(180deg, var(--grass-light), var(--grass-dark));
+  isolation: isolate; /* z-index зверьков — только внутри вольера */
+  background:
+    radial-gradient(ellipse 60% 40% at 35% 60%, rgb(255 255 255 / 0.16), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 80% 85%, rgb(255 255 255 / 0.1), transparent 70%),
+    linear-gradient(180deg, #b6e39d 0%, var(--grass-light) 30%, var(--grass-dark) 100%);
+}
+
+/* Лужайка: забор, кусты, камни, трава — под зверьками, нажатия не ловит */
+.lawn {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lawn-fence {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 10%;
+}
+
+.lawn-item {
+  position: absolute;
+  height: auto;
+  transform: translate(-50%, -100%);
+  overflow: visible;
+}
+
+/* Зверёк в вольере. Место — transform, плавный переход задаёт Enclosure.tsx (transition-duration).
+   Нажатие ловят только нарисованные части, а не пустые углы квадрата. */
+.zoo-animal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition-property: transform;
+  transition-timing-function: ease-in-out;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.zoo-part {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 94%;
+}
+
+.zoo-animal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zoo-animal svg > * {
+  pointer-events: visiblePainted;
+}
+
+.zoo-face {
+  transition: transform 0.35s ease-in-out;
+}
+
+.zoo-face-right {
+  transform: scaleX(-1);
+}
+
+/* Переваливается на ходу; больной — медленно */
+.zoo-walk {
+  animation: zoo-waddle 0.32s ease-in-out infinite alternate;
+}
+
+.zoo-walk-slow {
+  animation-duration: 1.3s;
+}
+
+@keyframes zoo-waddle {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(4deg) translateY(-3%);
+  }
 }
 
 /* Панель заданий */
@@ -114,4 +196,29 @@ body {
   line-height: 1;
   opacity: 0.6;
   cursor: pointer;
+}
+
+/* Сообщения: зоопарк не открылся, не сохранилось */
+.screen-message {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  height: 100dvh;
+  padding: 32px;
+  font-size: 24px;
+  text-align: center;
+}
+
+.save-error {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10000;
+  margin: 0;
+  padding: 10px 18px;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  background: #fff0ec;
+  color: #a33b25;
+  font-size: 18px;
 }

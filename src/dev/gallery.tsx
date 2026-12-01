@@ -5,6 +5,19 @@ import { Fragment, render } from 'preact';
 import { RARITY_WEIGHT, SPECIES } from '../config/species';
 import { Animal } from '../art/Animal';
 import { POSES, type Pose } from '../art/common';
+import { addTestAnimals, makeSick } from '../logic/debug';
+import { createRng } from '../logic/rng';
+import { createInitialState } from '../model/state';
+import { Enclosure } from '../ui/Enclosure';
+import '../styles.css';
+
+/** Вольеры с разным числом зверьков, каждый пятый болеет. Сид постоянный — раскладка та же при каждом открытии. */
+const ZOO_NOW = new Date(2026, 11, 1, 12, 0).getTime();
+const CROWDS = [5, 10, 20].map((n) => {
+  const rng = createRng(n);
+  const state = makeSick(addTestAnimals(createInitialState(ZOO_NOW), n, ZOO_NOW, rng), n / 5, ZOO_NOW, rng);
+  return { n, animals: state.animals };
+});
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
 const RARITY_TITLE = { common: 'обычная', rare: 'редкая' } as const;
@@ -58,6 +71,21 @@ function Gallery() {
           )}
         </div>
       </section>
+
+      <section>
+        <h2>Вольер: 5, 10, 20 зверьков</h2>
+        <p class="g-muted">Размер как на планшете 1280×800 (вольер 960×800). Каждый пятый болеет. Зверьки бродят, нажатие — прыжок.</p>
+        {CROWDS.map(({ n, animals }) => (
+          <figure key={n} class="g-zoo">
+            <figcaption>
+              {n} зверьков, из них больных {n / 5}
+            </figcaption>
+            <div class="g-zoo-box">
+              <Enclosure animals={animals} />
+            </div>
+          </figure>
+        ))}
+      </section>
     </main>
   );
 }
@@ -66,6 +94,7 @@ function Gallery() {
 // и новый <style> добавлялся бы к старым.
 const style = document.getElementById('gallery-style') ?? Object.assign(document.createElement('style'), { id: 'gallery-style' });
 style.textContent = `
+  html, body { height: auto; overflow: auto; }
   body { margin: 0; background: #fff8e7; color: #5a3e1b; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
   .g { max-width: 1240px; margin: 0 auto; padding: 16px 16px 48px; }
   .g h1 { margin: 0 0 4px; font-size: 24px; }
@@ -80,6 +109,9 @@ style.textContent = `
   .g-cell figcaption { font-size: 12px; color: #9a8467; }
   .g-lawn { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; border-radius: 16px; background: linear-gradient(180deg, #a8dc8c, #7cc46a); }
   .g-small { width: 70px; height: 70px; }
+  .g-zoo { margin: 0 0 24px; }
+  .g-zoo figcaption { font-weight: 700; margin: 0 0 6px; }
+  .g-zoo-box { display: grid; width: 960px; height: 800px; max-width: 100%; border-radius: 16px; overflow: hidden; }
 `;
 document.head.append(style);
 
