@@ -1,0 +1,48 @@
+// Каталог зверьков: виды и раскраски. SPEC.md, раздел «Зверьки».
+// Новый вид — одна запись в SPECIES_LIST. Рисунки и палитры — в src/art/ (шаг 3).
+
+export type Rarity = 'common' | 'rare';
+
+/** Вес раскраски при выборе нового зверька: обычная выпадает в 5 раз чаще редкой. */
+export const RARITY_WEIGHT: Record<Rarity, number> = { common: 10, rare: 2 };
+
+export interface ColoringConfig {
+  id: string;
+  title: string;
+  rarity: Rarity;
+}
+
+export interface SpeciesConfig {
+  id: string;
+  title: string;
+  colorings: readonly ColoringConfig[];
+}
+
+const SPECIES_LIST = [
+  {
+    id: 'hamster',
+    title: 'Хомяк',
+    colorings: [
+      { id: 'ginger', title: 'Рыжий', rarity: 'common' },
+      { id: 'white', title: 'Белый', rarity: 'common' },
+      // Светлый хомяк с серым треугольником от носа к ушам.
+      { id: 'gray-triangle', title: 'Серый треугольник', rarity: 'rare' },
+    ],
+  },
+] as const satisfies readonly SpeciesConfig[];
+
+export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];
+
+export const SPECIES: readonly (SpeciesConfig & { id: SpeciesId })[] = SPECIES_LIST;
+
+export function findSpecies(id: string): (SpeciesConfig & { id: SpeciesId }) | undefined {
+  return SPECIES.find((s) => s.id === id);
+}
+
+export function isSpeciesId(x: unknown): x is SpeciesId {
+  return typeof x === 'string' && findSpecies(x) !== undefined;
+}
+
+export function findColoring(speciesId: string, coloringId: string): ColoringConfig | undefined {
+  return findSpecies(speciesId)?.colorings.find((c) => c.id === coloringId);
+}

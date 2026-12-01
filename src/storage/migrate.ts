@@ -1,0 +1,152 @@
+// Приведение сохранённого или импортированного состояния к текущему формату и строгая проверка.
+// Вызывается при загрузке из базы и при импорте копии.
+
+import { findColoring, isSpeciesId } from '../config/species';
+import { isTaskId } from '../config/tasks';
+import { STATE_VERSION } from '../model/state';
+import type { ActiveTimer, Animal, Completion, DayKey, HealEvent, Reward, SicknessEvent, ZooState } from '../model/types';
+
+/**
+ * Состояние нельзя прочитать. reason: 'broken' — испорчено или чужое;
+ * 'newer' — записано более новой версией приложения. message можно показывать пользователю,
+ * detail — что именно не так, для консоли.
+ */
+export class StateError extends Error {
+  constructor(
+    message: string,
+    readonly reason: 'broken' | 'newer',
+    readonly detail = '',
+  ) {
+    super(message);
+  }
+}
+
+const BROKEN = 'Данные зоопарка повреждены.';
+const NEWER = 'Данные сделаны в более новой версии приложения. Обнови приложение и попробуй снова.';
+
+type Raw = Record<string, unknown>;
+
+/**
+ * Переходы между форматами: ключ — версия, функция переводит состояние в следующую версию.
+ * Пример на будущее: 1: (s) => ({ ...s, version: 2, newField: [] }).
+ */
+const MIGRATIONS: Record<number, (s: Raw) => Raw> = {};
+
+export function migrate(raw: unknown): ZooState {
+  if (!isObject(raw)) fail('не объект');
+  let s = raw;
+  if (typeof s.version !== 'number' || !Number.isInteger(s.version) || s.version < 1) fail('нет номера версии');
+  let version: number = s.version;
+  if (version > STATE_VERSION) throw new StateError(NEWER, 'newer', `версия ${version}`);
+  while (version < STATE_VERSION) {
+    const step = MIGRATIONS[version];
+    if (!step) fail(`нет перехода с версии ${version}`);
+    s = step(s);
+    version = s.version as number;
+  }
+  return checkState(s);
+}
+
+function checkState(s: Raw): ZooState {
+  if (!isDay(s.firstDay)) fail('firstDay');
+  if (!isDay(s.lastProcessedDay)) fail('lastProcessedDay');
+  if (s.lastProcessedDay < s.firstDay) fail('lastProcessedDay раньше firstDay');
+  if (typeof s.medicines !== 'number' || !Number.isInteger(s.medicines) || s.medicines < 0) fail('medicines');
+
+  const animals = list(s.animals, 'animals', checkAnimal);
+  const ids = new Set(animals.map((a) => a.id));
+  if (ids.size !== animals.length) fail('animals: повторяются id');
+
+  return {
+    version: STATE_VERSION,
+    firstDay: s.firstDay,
+    lastProcessedDay: s.lastProcessedDay,
+    animals,
+    medicines: s.medicines,
+    completions: list(s.completions, 'completions', checkCompletion),
+    sicknessEvents: list(s.sicknessEvents, 'sicknessEvents', checkSicknessEvent),
+    healEvents: list(s.healEvents, 'healEvents', checkHealEvent),
+    activeTimer: s.activeTimer === null ? null : checkTimer(s.activeTimer),
+  };
+}
+
+function checkAnimal(v: Raw, where: string): Animal {
+  if (!isId(v.id)) fail(`${where}.id`);
+  if (!isSpeciesId(v.species)) fail(`${where}.species`);
+  if (typeof v.coloring !== 'string' || !findColoring(v.species, v.coloring)) fail(`${where}.coloring`);
+  if (!isTime(v.createdAt)) fail(`${where}.createdAt`);
+  if (typeof v.sick !== 'boolean') fail(`${where}.sick`);
+  if (v.sick ? !isDay(v.sickSince) : v.sickSince !== null) fail(`${where}.sickSince`);
+  if (!isUnit(v.x) || !isUnit(v.y)) fail(`${where}: x, y вне 0..1`);
+  return {
+    id: v.id,
+    species: v.species,
+    coloring: v.coloring,
+    createdAt: v.createdAt,
+    sick: v.sick,
+    sickSince: v.sickSince as DayKey | null,
+    x: v.x,
+    y: v.y,
+  };
+}
+
+function checkCompletion(v: Raw, where: string): Completion {
+  if (!isId(v.id)) fail(`${where}.id`);
+  if (!isTaskId(v.taskId)) fail(`${where}.taskId`);
+  if (!isDay(v.day)) fail(`${where}.day`);
+  if (!isTime(v.completedAt)) fail(`${where}.completedAt`);
+  return { id: v.id, taskId: v.taskId, day: v.day, completedAt: v.completedAt, reward: checkReward(v.reward, `${where}.reward`) };
+}
+
+function checkReward(v: unknown, where: string): Reward {
+  if (!isObject(v)) fail(where);
+  if (v.kind === 'medicine') return { kind: 'medicine' };
+  if (v.kind === 'animal' && isId(v.animalId)) return { kind: 'animal', animalId: v.animalId };
+  fail(where);
+}
+
+function checkSicknessEvent(v: Raw, where: string): SicknessEvent {
+  if (!isDay(v.day)) fail(`${where}.day`);
+  if (!isTaskId(v.taskId)) fail(`${where}.taskId`);
+  if (v.animalId !== null && !isId(v.animalId)) fail(`${where}.animalId`);
+  return { day: v.day, taskId: v.taskId, animalId: v.animalId };
+}
+
+function checkHealEvent(v: Raw, where: string): HealEvent {
+  if (!isId(v.animalId)) fail(`${where}.animalId`);
+  if (!isTime(v.healedAt)) fail(`${where}.healedAt`);
+  return { animalId: v.animalId, healedAt: v.healedAt };
+}
+
+function checkTimer(v: unknown): ActiveTimer {
+  if (!isObject(v)) fail('activeTimer');
+  if (!isTaskId(v.taskId)) fail('activeTimer.taskId');
+  if (!isTime(v.startedAt)) fail('activeTimer.startedAt');
+  if (!isTime(v.durationSec) || v.durationSec <= 0) fail('activeTimer.durationSec');
+  return { taskId: v.taskId, startedAt: v.startedAt, durationSec: v.durationSec };
+}
+
+// Мелкие проверки
+
+function fail(detail: string): never {
+  throw new StateError(BROKEN, 'broken', detail);
+}
+
+function isObject(x: unknown): x is Raw {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+function list<T>(x: unknown, name: string, check: (v: Raw, where: string) => T): T[] {
+  if (!Array.isArray(x)) fail(`${name}: не список`);
+  return x.map((v, i) => {
+    const where = `${name}[${i}]`;
+    if (!isObject(v)) fail(`${where}: не объект`);
+    return check(v, where);
+  });
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (x: unknown): x is DayKey => typeof x === 'string' && DAY_RE.test(x);
+const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const isId = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+const isUnit = (x: unknown): x is number => isTime(x) && x >= 0 && x <= 1;

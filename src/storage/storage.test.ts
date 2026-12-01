@@ -1,0 +1,218 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { createInitialState, STATE_VERSION } from '../model/state';
+import type { ZooState } from '../model/types';
+import { BackupError, backupFileName, exportState, importState, validateImport } from './backup';
+import { openZooDb } from './db';
+import { migrate, StateError } from './migrate';
+import { loadState, saveState, STATE_KEY } from './repo';
+
+const NOW = new Date(2026, 11, 1, 12, 0).getTime();
+const DAY_MS = 86_400_000;
+let dbCounter = 0;
+/** Каждый тест — в своей базе. */
+const freshDb = () => openZooDb(`test-${dbCounter++}`);
+
+/** Зоопарк с данными во всех полях. */
+function filledState(): ZooState {
+  return {
+    ...createInitialState(NOW),
+    lastProcessedDay: '2026-12-03',
+    animals: [
+      { id: 'a1', species: 'hamster', coloring: 'ginger', createdAt: NOW, sick: false, sickSince: null, x: 0.2, y: 0.5 },
+      { id: 'a2', species: 'hamster', coloring: 'gray-triangle', createdAt: NOW + 1, sick: true, sickSince: '2026-12-02', x: 1, y: 0 },
+    ],
+    medicines: 1,
+    completions: [
+      { id: 'c1', taskId: 'homework', day: '2026-12-01', completedAt: NOW, reward: { kind: 'animal', animalId: 'a1' } },
+      { id: 'c2', taskId: 'shower', day: '2026-12-03', completedAt: NOW + 2 * DAY_MS, reward: { kind: 'medicine' } },
+    ],
+    sicknessEvents: [
+      { day: '2026-12-02', taskId: 'dishes', animalId: 'a2' },
+      { day: '2026-12-02', taskId: 'shower', animalId: null },
+    ],
+    healEvents: [{ animalId: 'a1', healedAt: NOW + DAY_MS }],
+    activeTimer: { taskId: 'dishes', startedAt: NOW + 3 * DAY_MS, durationSec: 120 },
+  };
+}
+
+describe('начальное состояние', () => {
+  it('пустой вольер, день первого запуска уже обработан', () => {
+    expect(createInitialState(NOW)).toEqual({
+      version: STATE_VERSION,
+      firstDay: '2026-12-01',
+      lastProcessedDay: '2026-12-01',
+      animals: [],
+      medicines: 0,
+      completions: [],
+      sicknessEvents: [],
+      healEvents: [],
+      activeTimer: null,
+    });
+  });
+
+  it('ночью до 04:00 первый день — вчерашний', () => {
+    expect(createInitialState(new Date(2026, 11, 1, 3, 59).getTime()).firstDay).toBe('2026-11-30');
+  });
+});
+
+describe('сохранение и загрузка', () => {
+  it('первый запуск создаёт и сохраняет пустой зоопарк; позже он не пересоздаётся', async () => {
+    const db = await freshDb();
+    const state = await loadState(db, NOW);
+    expect(state).toEqual(createInitialState(NOW));
+    expect(await db.get('kv', STATE_KEY)).toEqual(state);
+    expect((await loadState(db, NOW + 5 * DAY_MS)).firstDay).toBe('2026-12-01');
+  });
+
+  it('сохранённое состояние переживает переоткрытие базы', async () => {
+    const name = `test-reopen-${dbCounter++}`;
+    const db = await openZooDb(name);
+    await saveState(db, filledState());
+    db.close();
+    const again = await openZooDb(name);
+    expect(await loadState(again, NOW)).toEqual(filledState());
+  });
+
+  it('испорченная запись не ломает запуск: зоопарк заново, старая запись сохранена рядом', async () => {
+    const db = await freshDb();
+    await db.put('kv', { version: 1, animals: 'мусор' }, STATE_KEY);
+    const state = await loadState(db, NOW);
+    expect(state).toEqual(createInitialState(NOW));
+    expect(await db.get('kv', `${STATE_KEY}-broken-${NOW}`)).toEqual({ version: 1, animals: 'мусор' });
+  });
+
+  it('запись из более новой версии приложения не затирается', async () => {
+    const db = await freshDb();
+    const newer = { ...filledState(), version: STATE_VERSION + 1 };
+    await db.put('kv', newer, STATE_KEY);
+    await expect(loadState(db, NOW)).rejects.toThrow(StateError);
+    expect(await db.get('kv', STATE_KEY)).toEqual(newer);
+  });
+});
+
+describe('проверка состояния', () => {
+  const broken = (patch: Record<string, unknown>) => () => migrate({ ...filledState(), ...patch });
+  const withAnimal = (patch: Record<string, unknown>) => broken({ animals: [{ ...filledState().animals[0], ...patch }] });
+
+  it('правильное состояние проходит без изменений', () => {
+    expect(migrate(filledState())).toEqual(filledState());
+  });
+
+  it('лишние поля отбрасываются', () => {
+    expect(migrate({ ...filledState(), лишнее: 1 })).toEqual(filledState());
+  });
+
+  it('испорченное состояние отклоняется', () => {
+    expect(() => migrate(null)).toThrow(StateError);
+    expect(() => migrate([])).toThrow(StateError);
+    expect(broken({ version: undefined })).toThrow(StateError);
+    expect(broken({ version: 0 })).toThrow(StateError);
+    expect(broken({ firstDay: '1.12.2026' })).toThrow(StateError);
+    expect(broken({ lastProcessedDay: '2026-11-30' })).toThrow(StateError);
+    expect(broken({ medicines: -1 })).toThrow(StateError);
+    expect(broken({ medicines: 1.5 })).toThrow(StateError);
+    expect(broken({ animals: {} })).toThrow(StateError);
+    expect(broken({ completions: undefined })).toThrow(StateError);
+    expect(broken({ activeTimer: { taskId: 'shower', startedAt: NOW, durationSec: 0 } })).toThrow(StateError);
+    expect(broken({ activeTimer: undefined })).toThrow(StateError);
+  });
+
+  it('зверёк неизвестного вида или с неизвестной раскраской отклоняется', () => {
+    expect(withAnimal({ species: 'dragon' })).toThrow(StateError);
+    expect(withAnimal({ coloring: 'purple' })).toThrow(StateError);
+  });
+
+  it('зверёк с неверными полями отклоняется', () => {
+    expect(withAnimal({ id: '' })).toThrow(StateError);
+    expect(withAnimal({ x: 1.5 })).toThrow(StateError);
+    expect(withAnimal({ y: Number.NaN })).toThrow(StateError);
+    // Больной без дня болезни и здоровый с днём болезни — противоречие.
+    expect(withAnimal({ sick: true, sickSince: null })).toThrow(StateError);
+    expect(withAnimal({ sick: false, sickSince: '2026-12-01' })).toThrow(StateError);
+    const a = filledState().animals[0]!;
+    expect(broken({ animals: [a, a] })).toThrow(StateError);
+  });
+
+  it('неизвестное задание и непонятная награда отклоняются', () => {
+    const c = filledState().completions[0]!;
+    expect(broken({ completions: [{ ...c, taskId: 'sleep' }] })).toThrow(StateError);
+    expect(broken({ completions: [{ ...c, reward: { kind: 'gold' } }] })).toThrow(StateError);
+    expect(broken({ completions: [{ ...c, reward: { kind: 'animal' } }] })).toThrow(StateError);
+    expect(broken({ sicknessEvents: [{ day: '2026-12-02', taskId: 'sleep', animalId: null }] })).toThrow(StateError);
+  });
+
+  it('более новая версия — отдельная причина', () => {
+    try {
+      migrate({ ...filledState(), version: STATE_VERSION + 1 });
+      expect.unreachable();
+    } catch (e) {
+      expect((e as StateError).reason).toBe('newer');
+    }
+  });
+});
+
+describe('резервная копия', () => {
+  it('экспорт → импорт возвращает то же состояние', () => {
+    const json = exportState(filledState(), NOW);
+    expect(importState(json)).toEqual(filledState());
+  });
+
+  it('копия через базу: выгрузка из одной, загрузка в другую', async () => {
+    const source = await freshDb();
+    await saveState(source, filledState());
+    const json = exportState(await loadState(source, NOW), NOW);
+
+    const target = await freshDb();
+    await loadState(target, NOW + DAY_MS);
+    await saveState(target, importState(json));
+    expect(await loadState(target, NOW + DAY_MS)).toEqual(filledState());
+  });
+
+  it('сводка: число зверьков и дата копии', () => {
+    const check = validateImport(exportState(filledState(), NOW));
+    expect(check).toMatchObject({ ok: true, summary: { animals: 2, exportedAt: NOW } });
+  });
+
+  it('битый JSON отклоняется', () => {
+    expect(validateImport('не json')).toEqual({ ok: false, error: 'Этот файл не похож на копию Зоопарка Майи.' });
+    expect(validateImport('')).toMatchObject({ ok: false });
+    expect(validateImport(exportState(filledState(), NOW).slice(0, 100))).toMatchObject({ ok: false });
+  });
+
+  it('чужой JSON отклоняется', () => {
+    expect(validateImport('[]')).toMatchObject({ ok: false });
+    expect(validateImport('null')).toMatchObject({ ok: false });
+    expect(validateImport('{"app":"prosvet","schemaVersion":4,"data":{}}')).toEqual({
+      ok: false,
+      error: 'Этот файл не похож на копию Зоопарка Майи.',
+    });
+  });
+
+  it('наша копия с испорченными данными отклоняется', () => {
+    const file = JSON.parse(exportState(filledState(), NOW));
+    const damaged = (patch: object) => JSON.stringify({ ...file, ...patch });
+    expect(validateImport(damaged({ state: { ...file.state, animals: [{ id: 'x' }] } }))).toEqual({
+      ok: false,
+      error: 'Копия повреждена, её нельзя загрузить.',
+    });
+    expect(validateImport(damaged({ state: undefined }))).toMatchObject({ ok: false });
+    expect(validateImport(damaged({ exportedAt: 'вчера' }))).toMatchObject({ ok: false });
+  });
+
+  it('копия из более новой версии отклоняется с понятным объяснением', () => {
+    const file = JSON.parse(exportState(filledState(), NOW));
+    const check = validateImport(JSON.stringify({ ...file, state: { ...file.state, version: STATE_VERSION + 1 } }));
+    expect(check).toMatchObject({ ok: false, error: expect.stringMatching(/более новой версии/) });
+  });
+
+  it('importState на плохой копии бросает BackupError', () => {
+    expect(() => importState('{}')).toThrow(BackupError);
+  });
+
+  it('имя файла — по местной дате', () => {
+    expect(backupFileName(NOW)).toBe('maya-zoo-2026-12-01.json');
+    // Имя по календарной дате, а не по дню приложения: в 01:00 — уже сегодняшнее число.
+    expect(backupFileName(new Date(2026, 11, 2, 1, 0).getTime())).toBe('maya-zoo-2026-12-02.json');
+  });
+});
