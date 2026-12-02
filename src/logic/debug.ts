@@ -1,6 +1,6 @@
 // Отладка: тестовые зверьки и болезнь без пропусков. Не правила игры — история (completions,
 // sicknessEvents) не меняется, чтобы статистика не показывала выдуманных выполнений и пропусков.
-// Используется из консоли (window.mayaZoo), позже — из отладочной панели.
+// Используется из консоли (window.mayaZoo) и из отладочной панели (src/ui/DebugPanel.tsx).
 
 import { SPECIES } from '../config/species';
 import type { Animal, ZooState } from '../model/types';
@@ -45,6 +45,15 @@ export function makeSick(state: ZooState, n: number, now: number, rng: Rng): Zoo
     animals[i] = { ...animals[i]!, sick: true, sickSince: today };
   }
   return { ...state, animals };
+}
+
+/**
+ * Кладёт n лекарств в аптечку. В обход правила «лекарств не больше, чем больных»:
+ * так можно проверить, что лишнее лекарство не ломает награду и лечение.
+ */
+export function addMedicine(state: ZooState, n: number): ZooState {
+  checkCount(n);
+  return { ...state, medicines: state.medicines + n };
 }
 
 function checkCount(n: number): void {

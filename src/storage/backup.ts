@@ -63,7 +63,10 @@ export function importState(json: string): ZooState {
   return check.state;
 }
 
-/** Имя файла копии по местной дате: maya-zoo-2026-12-01.json. */
-export function backupFileName(now: number): string {
-  return `${APP}-${formatDate(new Date(now))}.json`;
+/**
+ * Имя файла копии по местной дате: maya-zoo-2026-12-01.json.
+ * Копия отладочного зоопарка — maya-zoo-debug-2026-12-01.json, чтобы не спутать с настоящей.
+ */
+export function backupFileName(now: number, debug = false): string {
+  return `${APP}${debug ? '-debug' : ''}-${formatDate(new Date(now))}.json`;
 }

@@ -7,6 +7,7 @@ import { dayKey } from '../logic/days';
 import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, type Month } from '../logic/stats';
 import type { ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
+import { checkPassword } from '../storage/debugMode';
 import { ask, tell } from './confirm';
 import { plural } from './plural';
 
@@ -18,6 +19,11 @@ interface Props {
   onExport: () => void;
   /** Заменить зоопарк состоянием из копии (уже проверенным и подтверждённым). */
   onReplace: (state: ZooState) => void;
+  /** Открыт отладочный зоопарк (storage/debugMode.ts). */
+  debug: boolean;
+  /** Пароль отладки верный: перезапуститься с отладочным зоопарком. */
+  onEnterDebug: () => Promise<void>;
+  onLeaveDebug: () => void;
 }
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -30,7 +36,7 @@ function shortDate(ms: number): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
-export function SettingsScreen({ state, now, onClose, onExport, onReplace }: Props) {
+export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug, onEnterDebug, onLeaveDebug }: Props) {
   const today = dayKey(now);
   const thisMonth = monthOf(today);
   const firstMonth = monthOf(state.firstDay);
@@ -139,8 +145,77 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace }: Pro
           {/* Без accept: на Android файл .json в «Загрузках» может иметь другой тип и пропасть из списка. */}
           <input ref={fileRef} type="file" hidden onChange={onFile} />
         </div>
+
+        {debug ? (
+          <button class="debug-entry debug-entry-on" type="button" onClick={onLeaveDebug}>
+            🛠 Выйти из отладки
+          </button>
+        ) : (
+          <DebugLogin onEnter={onEnterDebug} />
+        )}
       </section>
     </div>
+  );
+}
+
+/**
+ * Вход в отладку: неприметная кнопка, по ней — поле пароля. Пароль — storage/debugMode.ts.
+ * Отладка нужна взрослым, поэтому кнопки здесь меньше 120 px.
+ */
+function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <button class="debug-entry" type="button" onClick={() => setOpen(true)}>
+        🛠 Отладка
+      </button>
+    );
+  }
+
+  async function onSubmit(e: Event) {
+    e.preventDefault();
+    if (busy) return;
+    if (!checkPassword(password)) {
+      setWrong(true);
+      setPassword('');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onEnter(); // страница перезагрузится
+    } catch (err) {
+      setBusy(false);
+      await tell(`Не получилось войти в отладку: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return (
+    <form class="debug-login" onSubmit={(e) => void onSubmit(e)}>
+      <input
+        type="password"
+        aria-label="Пароль отладки"
+        placeholder="Пароль"
+        autoComplete="off"
+        autoCapitalize="off"
+        autoFocus
+        value={password}
+        onInput={(e) => {
+          setPassword(e.currentTarget.value);
+          setWrong(false);
+        }}
+      />
+      <button type="submit" disabled={busy || password === ''}>
+        Войти
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Отмена
+      </button>
+      {wrong && <span class="debug-wrong">Неверный пароль</span>}
+    </form>
   );
 }
 

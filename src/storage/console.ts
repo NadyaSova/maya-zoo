@@ -1,6 +1,7 @@
 // window.mayaZoo — доступ к зоопарку из консоли браузера, для отладки.
 // Работает через открытое приложение: изменения сразу сохраняются и видны на экране.
 
+import * as clock from '../logic/clock';
 import { addTestAnimals, makeSick } from '../logic/debug';
 import { createInitialState } from '../model/state';
 import type { ZooState } from '../model/types';
@@ -45,8 +46,8 @@ export function installConsoleApi(zoo: LiveZoo): void {
   window.mayaZoo = {
     load: () => zoo.get(),
     save: (state) => zoo.set(migrate(state)),
-    exportState: () => exportState(zoo.get(), Date.now()),
-    download: () => downloadBackup(zoo.get(), Date.now()),
+    exportState: () => exportState(zoo.get(), clock.now()),
+    download: () => downloadBackup(zoo.get(), clock.now()),
     validateImport,
     importState: async (json) => {
       const check = validateImport(json);
@@ -55,16 +56,16 @@ export function installConsoleApi(zoo: LiveZoo): void {
       return check.summary;
     },
     reset: async () => {
-      const state = createInitialState(Date.now());
+      const state = createInitialState(clock.now());
       await zoo.set(state);
       return state;
     },
     addTestAnimals: async (n = 5) => {
-      await zoo.set(addTestAnimals(zoo.get(), n, Date.now(), Math.random));
+      await zoo.set(addTestAnimals(zoo.get(), n, clock.now(), Math.random));
       return zoo.get().animals.length;
     },
     makeSick: async (n = 1) => {
-      await zoo.set(makeSick(zoo.get(), n, Date.now(), Math.random));
+      await zoo.set(makeSick(zoo.get(), n, clock.now(), Math.random));
       return zoo.get().animals.filter((a) => a.sick).length;
     },
   };

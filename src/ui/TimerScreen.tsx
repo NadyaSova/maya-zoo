@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { findTask } from '../config/tasks';
+import * as clock from '../logic/clock';
 import { clockText, remainingMs } from '../logic/timer';
 import type { ZooState } from '../model/types';
 
@@ -19,9 +20,9 @@ const R = 90;
 const CIRCLE = 2 * Math.PI * R;
 
 export function TimerScreen({ state, onCancel }: Props) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(clock.now());
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), TICK_MS);
+    const id = setInterval(() => setNow(clock.now()), TICK_MS);
     return () => clearInterval(id);
   }, []);
 

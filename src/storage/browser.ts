@@ -28,7 +28,7 @@ export function downloadText(text: string, fileName: string, mime = 'application
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Скачивает копию зоопарка: maya-zoo-YYYY-MM-DD.json. */
-export function downloadBackup(state: ZooState, now: number): void {
-  downloadText(exportState(state, now), backupFileName(now));
+/** Скачивает копию зоопарка: maya-zoo-YYYY-MM-DD.json (в отладке — maya-zoo-debug-YYYY-MM-DD.json). */
+export function downloadBackup(state: ZooState, now: number, debug = false): void {
+  downloadText(exportState(state, now), backupFileName(now, debug));
 }

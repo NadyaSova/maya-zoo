@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { findTask, type TaskId } from './config/tasks';
+import * as clock from './logic/clock';
 import { completeTask, healAnimal, RuleError, timerEndsAt } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, Reward, ZooState } from './model/types';
@@ -15,7 +16,10 @@ import { setUpdateGuard } from './pwa';
 import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
 import { openZooDb, type ZooDb } from './storage/db';
+import { DEBUG_DB_NAME, enterDebugMode, leaveDebugMode, setClockOffset, startupDbName } from './storage/debugMode';
 import { loadState, saveState } from './storage/repo';
+import { ask } from './ui/confirm';
+import { DebugPanel } from './ui/DebugPanel';
 import { Enclosure } from './ui/Enclosure';
 import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
@@ -49,16 +53,21 @@ const SCENE_SOUND: Record<SceneType, () => void> = {
   heal: playHealSound,
 };
 
-type Load = { kind: 'loading' } | { kind: 'ready'; db: ZooDb; state: ZooState } | { kind: 'error'; message: string };
+type Load =
+  | { kind: 'loading' }
+  | { kind: 'ready'; db: ZooDb; state: ZooState; debug: boolean }
+  | { kind: 'error'; message: string };
 
 export function App() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
 
   useEffect(() => {
     (async () => {
-      const db = await openZooDb();
-      const state = await loadState(db, Date.now());
-      setLoad({ kind: 'ready', db, state });
+      // В отладке — отдельная база и переведённые часы (storage/debugMode.ts).
+      const name = startupDbName();
+      const db = await openZooDb(name);
+      const state = await loadState(db, clock.now());
+      setLoad({ kind: 'ready', db, state, debug: name === DEBUG_DB_NAME });
     })().catch((e: unknown) => {
       console.error('Хранилище не открылось', e);
       setLoad({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
@@ -73,16 +82,22 @@ export function App() {
       </main>
     );
   }
-  return <Zoo db={load.db} initial={load.state} />;
+  return <Zoo db={load.db} initial={load.state} debug={load.debug} />;
 }
 
-function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
+/**
+ * Зоопарк на экране. debug — отладочный зоопарк в отдельной базе: видна отладочная панель, часы можно переводить.
+ * Всё время суток — clock.now(): в отладке часы могут быть переведены вперёд.
+ */
+function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: boolean }) {
   const [state, setState] = useState(initial);
   // Обработчики таймеров и событий браузера видят свежее состояние через ссылку.
   const stateRef = useRef(initial);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Время для кнопок заданий: с 04:00 «сделано» снова становится «можно». Обновляется при каждой проверке. */
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(clock.now());
+  /** Сдвиг часов (только в отладке). */
+  const [clockOffset, setClockOffsetState] = useState(clock.getOffset());
   /** Сцены по очереди: обычно одна, но награда может прийти, пока показывается другая. */
   const [scenes, setScenes] = useState<QueuedScene[]>([]);
   const sceneKey = useRef(0);
@@ -108,7 +123,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     if (next === stateRef.current) return Promise.resolve();
     stateRef.current = next;
     setState(next);
-    setNow(Date.now());
+    setNow(clock.now());
     const saved = saveState(db, next);
     lastSave.current = saved;
     saved.then(
@@ -157,7 +172,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
    * сначала засчитать закончившийся таймер (в день его окончания), потом пропущенные дни.
    */
   function checkDays() {
-    const t = Date.now();
+    const t = clock.now();
     setNow(t);
     const { state: next, reward } = catchUp(stateRef.current, t, Math.random);
     void commit(next);
@@ -173,7 +188,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     if (!task || justClosed()) return;
     setHealMode(false);
     unlockAudio(); // звук разрешается только по нажатию — тогда мелодия в конце таймера и звуки сцен сыграют
-    const t = Date.now();
+    const t = clock.now();
     try {
       if (task.timerSec !== null) {
         void commit(startTimer(stateRef.current, taskId, t));
@@ -211,7 +226,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
       return;
     }
     try {
-      void commit(healAnimal(s, current.id, Date.now()));
+      void commit(healAnimal(s, current.id, clock.now()));
     } catch (e) {
       setHealMode(false);
       if (e instanceof RuleError) console.warn(e.message);
@@ -223,12 +238,40 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
 
   function onOpenSettings() {
     setHealMode(false);
-    setNow(Date.now());
+    setNow(clock.now());
     setSettingsOpen(true);
   }
 
   function onExport() {
-    downloadBackup(stateRef.current, Date.now());
+    downloadBackup(stateRef.current, clock.now(), debug);
+  }
+
+  /** Пароль верный: дождаться сохранения и перезапуститься с отладочным зоопарком. */
+  async function onEnterDebug() {
+    await lastSave.current.catch(() => undefined);
+    await enterDebugMode();
+  }
+
+  /** Выйти из отладки: отладочный зоопарк стирается, возвращается настоящий. */
+  async function onLeaveDebug() {
+    const yes = await ask('Выйти из отладки? Отладочный зоопарк сотрётся, вернётся настоящий.', {
+      ok: 'Выйти',
+      cancel: 'Остаться',
+      danger: true,
+    });
+    if (!yes) return;
+    await lastSave.current.catch(() => undefined);
+    leaveDebugMode();
+  }
+
+  /**
+   * Часы переведены (отладка). Сразу проверка: таймер мог закончиться, дни — пройти.
+   * setTimeout до конца таймера считался по старым часам — эффект ниже заводит его заново.
+   */
+  function onClock(offset: number) {
+    setClockOffset(offset);
+    setClockOffsetState(offset);
+    checkDays();
   }
 
   /**
@@ -272,9 +315,9 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   const timer = state.activeTimer;
   useEffect(() => {
     if (!timer) return;
-    const id = setTimeout(checkDays, Math.max(0, timerEndsAt(timer) - Date.now()) + 50);
+    const id = setTimeout(checkDays, Math.max(0, timerEndsAt(timer) - clock.now()) + 50);
     return () => clearTimeout(id);
-  }, [timer]);
+  }, [timer, clockOffset]);
 
   useWakeLock(timer !== null);
 
@@ -300,9 +343,27 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
       <SettingsGear onOpen={onOpenSettings} />
 
       {settingsOpen && (
-        <SettingsScreen state={state} now={now} onClose={() => setSettingsOpen(false)} onExport={onExport} onReplace={onReplace} />
+        <SettingsScreen
+          state={state}
+          now={now}
+          debug={debug}
+          onClose={() => setSettingsOpen(false)}
+          onExport={onExport}
+          onReplace={onReplace}
+          onEnterDebug={onEnterDebug}
+          onLeaveDebug={() => void onLeaveDebug()}
+        />
       )}
       {timer && <TimerScreen state={state} onCancel={onCancelTimer} />}
+      {debug && (
+        <DebugPanel
+          state={state}
+          onClock={onClock}
+          onChange={(next) => void commit(next)}
+          onReplace={onReplace}
+          onLeave={() => void onLeaveDebug()}
+        />
+      )}
       {scene && visible && (
         <Scene key={scene.key} type={scene.type} animal={scene.animal} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
       )}

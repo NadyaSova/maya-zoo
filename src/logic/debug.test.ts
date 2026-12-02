@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../model/state';
 import { migrate } from '../storage/migrate';
-import { addTestAnimals, makeSick } from './debug';
+import { addMedicine, addTestAnimals, makeSick } from './debug';
 import { createRng } from './rng';
 
 const NOW = new Date(2026, 11, 1, 12, 0).getTime();
@@ -40,5 +40,17 @@ describe('makeSick', () => {
     const once = makeSick(s, 2, NOW, createRng(5));
     const twice = makeSick(once, 2, NOW, createRng(6));
     expect(twice.animals.filter((a) => a.sick)).toHaveLength(4);
+  });
+});
+
+describe('addMedicine', () => {
+  it('кладёт лекарство даже без больных; история не меняется, состояние проходит проверку', () => {
+    const s = createInitialState(NOW);
+    const after = addMedicine(addMedicine(s, 1), 2);
+    expect(after.medicines).toBe(3);
+    expect(s.medicines).toBe(0);
+    expect(after.completions).toEqual([]);
+    expect(() => migrate(after)).not.toThrow();
+    expect(() => addMedicine(s, -1)).toThrow();
   });
 });

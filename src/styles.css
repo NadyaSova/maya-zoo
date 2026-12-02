@@ -743,6 +743,155 @@ body {
   box-shadow: 0 2px 0 var(--btn-border);
 }
 
+/* Вход в отладку в настройках: неприметно, для взрослых */
+.debug-entry {
+  align-self: flex-start;
+  min-height: 56px;
+  padding: 0 20px;
+  border: 2px dashed var(--panel-border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--btn-text);
+  font: inherit;
+  font-size: 18px;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.debug-entry-on {
+  border: 3px solid #f08a24;
+  color: #a85600;
+  opacity: 1;
+}
+
+.debug-login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.debug-login input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 14px;
+  border: 3px solid var(--panel-border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--btn-text);
+  font: inherit;
+  font-size: 22px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.debug-login button {
+  min-height: 56px;
+  padding: 0 18px;
+  border: 3px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debug-login button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.debug-wrong {
+  flex-basis: 100%;
+  color: #c0392b;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Отладочная панель (src/ui/DebugPanel.tsx): левый нижний угол, поверх вольера и таймера, под сценами */
+.debug-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 5150;
+  border: 5px dashed #f08a24;
+  pointer-events: none;
+}
+
+.debug-panel {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + 12px);
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  z-index: 5200;
+  width: 330px;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
+  border-radius: 16px;
+  background: rgb(30 24 14 / 0.72);
+  color: #fff;
+  font-size: 15px;
+}
+
+.debug-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.debug-title {
+  font-weight: 800;
+  color: #ffc069;
+}
+
+.debug-dim {
+  opacity: 0.75;
+}
+
+.debug-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.debug-actions button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debug-actions button:active {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.debug-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.debug-actions .debug-danger {
+  border-color: rgb(255 120 110 / 0.7);
+  background: rgb(239 90 98 / 0.35);
+}
+
 /* Окно подтверждения (src/ui/confirm.tsx) — <dialog>, всегда поверх всего */
 .confirm {
   max-width: min(640px, 90vw);

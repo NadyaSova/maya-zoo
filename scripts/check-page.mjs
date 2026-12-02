@@ -4,7 +4,10 @@
 // что данные пережили перезагрузку.
 //
 // Использование:
-//   node scripts/check-page.mjs <путь к msedge.exe или chrome.exe> <url> [ждать мс=4000] [перезагрузок=0] [JS-действие]
+//   node scripts/check-page.mjs <путь к msedge.exe или chrome.exe> <url> [ждать мс=4000] [перезагрузок=0] [JS-действие...]
+// Действий может быть несколько: они идут по очереди, после каждого — ожидание и текст страницы. Действие может
+// перезагрузить страницу (например, вход в отладку) — следующее выполнится уже на новой. Если действие
+// возвращает строку (или промис строки), она печатается: так сценарий может отчитаться о проверках.
 // Пример (сначала запустить `npm run build` и `npx vite preview --port 4175`):
 //   node scripts/check-page.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" http://localhost:4175/ 3000 1 "document.querySelector('button').click()"
 //
@@ -26,7 +29,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-const [browserPath, url, waitMs = '4000', reloads = '0', action] = process.argv.slice(2);
+const [browserPath, url, waitMs = '4000', reloads = '0', ...actions] = process.argv.slice(2);
 if (!browserPath || !url) {
   console.error('Нужно: node scripts/check-page.mjs <браузер> <url> [ждать мс] [перезагрузок] [JS-действие]');
   process.exit(1);
@@ -119,10 +122,11 @@ try {
   await sleep(Number(waitMs));
   console.log('--- страница ---\n' + (await text()));
 
-  if (action) {
-    await send('Runtime.evaluate', { expression: action, awaitPromise: true });
+  for (const [i, action] of actions.entries()) {
+    const res = await send('Runtime.evaluate', { expression: action, awaitPromise: true, returnByValue: true });
+    if (typeof res?.result?.value === 'string') console.log(`--- результат действия ${i + 1} ---\n${res.result.value}`);
     await sleep(Number(waitMs));
-    console.log('--- после действия ---\n' + (await text()));
+    console.log(`--- после действия ${i + 1} ---\n` + (await text()));
   }
   for (let i = 0; i < Number(reloads); i++) {
     await send('Page.reload');
