@@ -84,6 +84,11 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   const sceneKey = useRef(0);
   const sceneClosedAt = useRef(0);
   const [healMode, setHealMode] = useState(false);
+  /**
+   * Приложение на экране. Пока оно свёрнуто, сцена не идёт: таймер мог закончиться в фоне,
+   * и Майя должна увидеть сцену, когда откроет приложение. Свернули посреди сцены — при открытии она начнётся заново.
+   */
+  const [visible, setVisible] = useState(document.visibilityState === 'visible');
 
   /** Новое состояние: на экран и в базу. То же самое состояние не сохраняется повторно. */
   function commit(next: ZooState): Promise<void> {
@@ -213,7 +218,9 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   useEffect(() => {
     checkDays();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') checkDays();
+      const shown = document.visibilityState === 'visible';
+      setVisible(shown);
+      if (shown) checkDays();
     };
     document.addEventListener('visibilitychange', onVisible);
     const id = setInterval(checkDays, CHECK_EVERY_MS);
@@ -260,7 +267,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
       </button>
 
       {timer && <TimerScreen state={state} onCancel={onCancelTimer} />}
-      {scene && (
+      {scene && visible && (
         <Scene key={scene.key} type={scene.type} animal={scene.animal} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
       )}
 
