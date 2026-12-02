@@ -20,6 +20,15 @@ export interface AnimalProps {
   class?: string;
 }
 
+/**
+ * Рисунок зверька без своего <svg> — группа в координатах 200×200. Для сцен: зверька вставляют в общий
+ * рисунок (на руки Майе, на траву) и двигают через transform.
+ */
+export function AnimalArt({ species, coloring, sick = false, pose = 'stand' }: Omit<AnimalProps, 'class'>) {
+  const Art = ART[species];
+  return <Art coloring={coloring} sick={sick} pose={pose} />;
+}
+
 export function Animal({ species, coloring, sick = false, pose = 'stand', class: className }: AnimalProps) {
   const Art = ART[species];
   const label = [findSpecies(species)?.title, findColoring(species, coloring)?.title.toLowerCase(), sick ? 'болеет' : '']

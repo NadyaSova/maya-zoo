@@ -1,0 +1,269 @@
+// Сцены с Майей (SPEC.md, «Сцены с Майей»): поп-ап поверх экрана на затемнённом фоне, 3–5 секунд.
+// <Scene type animal onDone />: в конце вызывает onDone. Нажатие — сразу последний кадр и закрытие.
+//
+// Что где в каждый момент, решает src/ui/sceneTimeline.ts (чистая функция от времени). Здесь — только
+// рисунок кадра (<SceneStage>) и часы: requestAnimationFrame двигает время, Preact перерисовывает кадр.
+
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { AnimalArt } from '../art/Animal';
+import { Maya } from '../art/maya';
+import { Medkit, Pill } from '../art/medkit';
+import { findColoring, type SpeciesId } from '../config/species';
+import { ANIMAL_SCALE, GROUND, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
+
+export type { SceneType } from './sceneTimeline';
+
+export interface SceneAnimal {
+  species: SpeciesId;
+  coloring: string;
+}
+
+interface SceneProps {
+  type: SceneType;
+  /** Зверёк сцены: новый (adopt) или больной (heal). Для medicine не нужен. */
+  animal?: SceneAnimal | null;
+  onDone: () => void;
+  /** Замедление для демо-страницы: 1 — как в приложении, 4 — вчетверо медленнее. */
+  slow?: number;
+}
+
+/** Сколько показывать последний кадр после нажатия, прежде чем закрыть, мс. */
+const SKIP_CLOSE_MS = 250;
+
+export function Scene({ type, animal = null, onDone, slow = 1 }: SceneProps) {
+  const duration = SCENE_DURATION[type];
+  const [t, setT] = useState(0);
+  const done = useRef(false);
+  const doneCb = useRef(onDone);
+  doneCb.current = onDone;
+
+  const finish = () => {
+    if (done.current) return;
+    done.current = true;
+    doneCb.current();
+  };
+
+  useEffect(() => {
+    let start: number | null = null;
+    let frame = 0;
+    const tick = (now: number) => {
+      start ??= now;
+      const elapsed = (now - start) / slow;
+      setT(elapsed);
+      if (elapsed >= duration) finish();
+      else frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [type, duration, slow]);
+
+  const skip = () => {
+    if (done.current) return;
+    setT(duration);
+    setTimeout(finish, SKIP_CLOSE_MS);
+  };
+
+  const rare = animal ? findColoring(animal.species, animal.coloring)?.rarity === 'rare' : false;
+  const f = sceneFrame(type, t, { rare });
+
+  return (
+    <div class="scene-backdrop" onPointerDown={skip}>
+      <div class="scene-card" role="dialog" aria-modal="true" aria-label={SCENE_TITLE[type]}>
+        <SceneStage frame={f} animal={animal} />
+      </div>
+    </div>
+  );
+}
+
+const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение' };
+
+/** Один кадр сцены — SVG STAGE.width × STAGE.height. Отдельно от часов: демо-страница рисует раскадровку. */
+export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: SceneAnimal | null }) {
+  return (
+    <svg class="scene-stage" viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}>
+      <Backdrop />
+      {f.medkit && (
+        <g transform={`translate(${f.medkit.x} ${GROUND})`}>
+          <Medkit lid={f.medkit.lid} />
+        </g>
+      )}
+      {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} />}
+      <g transform={`translate(${f.maya.x} ${GROUND})`}>
+        <Maya
+          rig={f.maya.rig}
+          face={f.maya.face}
+          item={f.maya.pill ? <Pill /> : undefined}
+          held={f.maya.held && animal ? <AnimalArt species={animal.species} coloring={animal.coloring} pose="held" /> : undefined}
+          heldAt={f.maya.held ?? undefined}
+        />
+      </g>
+      {f.flyingPill && f.flyingPill.opacity > 0 && (
+        <g transform={`translate(${f.flyingPill.x} ${f.flyingPill.y}) scale(${f.flyingPill.scale})`} opacity={f.flyingPill.opacity}>
+          <Pill />
+        </g>
+      )}
+      {f.sparkles && <Sparkles {...f.sparkles} />}
+      {f.hearts && <Hearts {...f.hearts} />}
+      {f.star && <RareStar {...f.star} />}
+      {f.plusOne && <PlusOne {...f.plusOne} />}
+    </svg>
+  );
+}
+
+/** Небо, дальние холмы, трава. Плоско, в цветах вольера. */
+function Backdrop() {
+  return (
+    <g>
+      <rect width={STAGE.width} height={STAGE.height} fill="#dff3ff" />
+      <circle cx={92} cy={70} r={30} fill="#fff4b8" />
+      <g fill="#ffffff" opacity={0.9}>
+        <ellipse cx={420} cy={70} rx={46} ry={16} />
+        <ellipse cx={452} cy={58} rx={30} ry={16} />
+        <ellipse cx={230} cy={110} rx={34} ry={11} />
+      </g>
+      <path d={`M0 ${GROUND - 70} Q160 ${GROUND - 120} 330 ${GROUND - 78} T640 ${GROUND - 90} V${STAGE.height} H0 Z`} fill="#b6e39d" />
+      <rect y={GROUND - 30} width={STAGE.width} height={STAGE.height - GROUND + 30} fill="#a8dc8c" />
+      <rect y={GROUND + 14} width={STAGE.width} height={STAGE.height - GROUND} fill="#93d07a" />
+      <g stroke="#5aa548" stroke-width={3} stroke-linecap="round" fill="none">
+        {[40, 180, 300, 560, 610].map((x) => (
+          <path key={x} d={`M${x} ${GROUND + 26} l-6 -12 M${x + 4} ${GROUND + 26} l0 -15 M${x + 8} ${GROUND + 26} l6 -12`} />
+        ))}
+      </g>
+    </g>
+  );
+}
+
+function GroundAnimal({ x, pose, sick, hop, animal }: NonNullable<SceneFrame['animal']> & { animal: SceneAnimal }) {
+  const s = ANIMAL_SCALE;
+  // Лежачий — мордочкой к Майе (рисунок развёрнут), стоящий — как в вольере.
+  const transform =
+    pose === 'lie'
+      ? `translate(${x} ${GROUND}) scale(${-s} ${s}) translate(-100 -162)`
+      : `translate(${x} ${GROUND - hop}) scale(${s}) translate(-100 -188)`;
+  return (
+    <g transform={transform}>
+      <AnimalArt species={animal.species} coloring={animal.coloring} pose={pose} sick={sick} />
+    </g>
+  );
+}
+
+/** Четырёхконечная звёздочка-искорка с серединой в (0, 0), радиус r. */
+function sparkPath(r: number): string {
+  const q = r * 0.28;
+  return `M0 ${-r} Q${q} ${-q} ${r} 0 Q${q} ${q} 0 ${r} Q${-q} ${q} ${-r} 0 Q${-q} ${-q} 0 ${-r} Z`;
+}
+
+/** Искорки разлетаются кольцом и гаснут. */
+function Sparkles({ x, y, k }: { x: number; y: number; k: number }) {
+  const n = 8;
+  const radius = 24 + 62 * k;
+  const size = 14 * Math.sin(Math.PI * Math.min(k * 1.3, 1));
+  return (
+    <g>
+      {Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2 + k * 0.8;
+        return (
+          <path
+            key={i}
+            transform={`translate(${x + Math.cos(a) * radius} ${y + Math.sin(a) * radius * 0.75})`}
+            d={sparkPath(Math.max(size * (i % 2 ? 0.7 : 1), 0.01))}
+            fill={i % 2 ? '#ffffff' : '#ffe066'}
+            stroke="#f0b400"
+            stroke-width={1.2}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+function heartPath(): string {
+  return 'M0 6 C-10 -2 -10 -12 -4 -12 C-1 -12 0 -9 0 -8 C0 -9 1 -12 4 -12 C10 -12 10 -2 0 6 Z';
+}
+
+/** Три сердечка всплывают и тают. */
+function Hearts({ x, y, k }: { x: number; y: number; k: number }) {
+  const hearts = [
+    { dx: -26, delay: 0, s: 1.3 },
+    { dx: 22, delay: 0.2, s: 1 },
+    { dx: -2, delay: 0.4, s: 1.6 },
+  ];
+  return (
+    <g>
+      {hearts.map(({ dx, delay, s }, i) => {
+        const h = Math.min(Math.max((k - delay) / 0.6, 0), 1);
+        if (h <= 0) return null;
+        return (
+          <path
+            key={i}
+            transform={`translate(${x + dx + Math.sin(h * 6) * 4} ${y - h * 60}) scale(${s})`}
+            d={heartPath()}
+            fill="#ff6f91"
+            stroke="#d94a72"
+            stroke-width={1.2}
+            opacity={h < 0.7 ? 1 : (1 - h) / 0.3}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+/** Золотая звёздочка и «Редкий!»: звёздочка вырастает с поворотом и чуть перескакивает размер. */
+function RareStar({ x, y, k }: { x: number; y: number; k: number }) {
+  const grow = k < 0.7 ? (k / 0.7) * 1.2 : 1.2 - ((k - 0.7) / 0.3) * 0.2;
+  const points = Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 13 : 30;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
+  }).join(' ');
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <g transform={`rotate(${(1 - k) * -90}) scale(${grow})`}>
+        <polygon points={points} fill="#ffd23f" stroke="#d89a00" stroke-width={3} stroke-linejoin="round" />
+        <circle cx={-6} cy={-8} r={4} fill="#ffffff" opacity={0.7} />
+      </g>
+      <text
+        x={40}
+        y={12}
+        opacity={Math.min(k * 2, 1)}
+        font-size={34}
+        font-weight={800}
+        fill="#ffc21a"
+        stroke="#8a5a00"
+        stroke-width={5}
+        paint-order="stroke"
+        font-family="system-ui, sans-serif"
+      >
+        Редкий!
+      </text>
+    </g>
+  );
+}
+
+/** Значок аптечки в углу сцены и «+1» над ним. */
+function PlusOne({ x, y, k }: { x: number; y: number; k: number }) {
+  const bump = 1 + Math.sin(Math.PI * k) * 0.25;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <g transform={`scale(${0.42 * bump}) translate(0 42)`}>
+        <Medkit />
+      </g>
+      <text
+        x={-36}
+        y={30 - k * 8}
+        text-anchor="end"
+        opacity={Math.min(k * 3, 1)}
+        font-size={44}
+        font-weight={800}
+        fill="#ffffff"
+        stroke="#c23e48"
+        stroke-width={5}
+        paint-order="stroke"
+        font-family="system-ui, sans-serif"
+      >
+        +1
+      </text>
+    </g>
+  );
+}

@@ -382,6 +382,35 @@ body {
   }
 }
 
+/* Сцены с Майей (src/ui/Scene.tsx): поп-ап на затемнённом фоне, нажатие в любом месте — к концу */
+.scene-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 6000;
+  display: grid;
+  place-items: center;
+  background: rgb(40 30 10 / 0.6);
+  animation: reward-fade 0.25s ease-out;
+  cursor: pointer;
+}
+
+.scene-card {
+  /* Сцена 640×400: на планшете 1280×800 — примерно 1080×675 */
+  width: min(86vw, 135vh);
+  aspect-ratio: 640 / 400;
+  overflow: hidden;
+  border: 6px solid #fff8e7;
+  border-radius: 36px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.35);
+  animation: reward-pop 0.35s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+
+.scene-stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* Шестерёнка */
 .settings-btn {
   position: absolute;

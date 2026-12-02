@@ -1,0 +1,228 @@
+// Расписание сцен с Майей: кадр — чистая функция от времени с начала сцены. Без Preact и SVG.
+// Рисует кадр src/ui/Scene.tsx. Нажатие «к концу» — это просто кадр в момент SCENE_DURATION.
+//
+// Сцена — в координатах STAGE (640×400), трава — от y = GROUND. Майя ростом около 285, зверёк — в масштабе
+// ANIMAL_SCALE от своего рисунка 200×200. Где остановиться Майе, считается от того, куда дотянется её рука
+// (frontHand), поэтому правка поз в src/art/mayaRig.ts не ломает сцены.
+
+import { HIP_Y, HOLD_SPOT, RIGS, bodyDrop, frontHand, mixRig, type MayaRig } from '../art/mayaRig';
+
+export type SceneType = 'adopt' | 'medicine' | 'heal';
+
+export const SCENE_TYPES: readonly SceneType[] = ['adopt', 'medicine', 'heal'];
+
+/** Длительность сцены, мс. SPEC.md: 3–5 секунд. */
+export const SCENE_DURATION: Record<SceneType, number> = { adopt: 4200, medicine: 4300, heal: 4500 };
+
+export const STAGE = { width: 640, height: 400 };
+export const GROUND = 352;
+export const ANIMAL_SCALE = 0.5;
+
+/** Точки рисунка зверька (200×200): нижний край лежачего и стоящего, середина лежачего, нос лежачего. */
+const LIE_BOTTOM = 162;
+const LIE_CENTER = { x: 100, y: 123 };
+const LIE_NOSE = { x: 158, y: 134 };
+const STAND_BOTTOM = 188;
+
+export type MayaFaceKind = 'smile' | 'joy';
+
+export interface SceneFrame {
+  maya: {
+    /** Где стоит Майя (ноги) по горизонтали; по вертикали — на GROUND. */
+    x: number;
+    rig: MayaRig;
+    face: MayaFaceKind;
+    /** Таблетка в руке. */
+    pill: boolean;
+    /** Зверёк на руках: где середина клубка, в координатах корпуса Майи (до наклона). null — руки пустые. */
+    held: { x: number; y: number } | null;
+  };
+  /**
+   * Зверёк на траве (null — его нет или он на руках). x — середина, нижний край на GROUND.
+   * Лежачий повёрнут мордочкой к Майе (влево), стоящий — как в вольере. hop — подпрыгнул вверх на столько.
+   */
+  animal: { x: number; pose: 'lie' | 'stand'; sick: boolean; hop: number } | null;
+  /** Аптечка на траве: x — середина, lid — насколько открыта (0..1). */
+  medkit: { x: number; lid: number } | null;
+  /** Таблетка в полёте, в координатах сцены. */
+  flyingPill: { x: number; y: number; scale: number; opacity: number } | null;
+  /** Ход вспышки (0..1) вокруг точки. */
+  sparkles: { x: number; y: number; k: number } | null;
+  hearts: { x: number; y: number; k: number } | null;
+  /** «Редкий!»: ход появления звёздочки 0..1. */
+  star: { x: number; y: number; k: number } | null;
+  /** Значок аптечки в углу и «+1»: ход появления 0..1. */
+  plusOne: { x: number; y: number; k: number } | null;
+}
+
+export interface SceneOptions {
+  /** Редкая раскраска: в сцене «Новый друг» звёздочка и «Редкий!». */
+  rare?: boolean;
+}
+
+/** Кадр сцены в момент t (мс с начала). t за пределами сцены — первый или последний кадр. */
+export function sceneFrame(type: SceneType, t: number, options: SceneOptions = {}): SceneFrame {
+  const time = Math.min(Math.max(t, 0), SCENE_DURATION[type]);
+  if (type === 'adopt') return adopt(time, options.rare ?? false);
+  if (type === 'medicine') return medicine(time);
+  return heal(time);
+}
+
+// --- Сцены ---
+
+/** Откуда входит Майя и сколько идёт: целое число шагов, чтобы шаг закончился ровно на месте. */
+const START_X = -90;
+const STEP_MS = 280;
+const WALK_MS = STEP_MS * 5;
+const SETTLE_MS = 180;
+
+const ANIMAL_X = 452;
+const MEDKIT_X = 470;
+
+/** Новый друг: зверёк лежит → Майя входит, наклоняется, поднимает его на руки → радуется (редкий — звёздочка). */
+function adopt(t: number, rare: boolean): SceneFrame {
+  const bendHand = frontHand(RIGS.bend);
+  // Руки — у ближнего к Майе края зверька, чтобы колени и кроссовки на него не наезжали.
+  const stopX = ANIMAL_X - 14 - bendHand.x;
+  const PICK = 2250;
+
+  let rig = walkRig(t);
+  if (t >= WALK_MS + SETTLE_MS) rig = mixRig(RIGS.stand, RIGS.bend, ease(seg(t, 1580, 2080)));
+  if (t >= PICK) rig = mixRig(RIGS.bend, RIGS.hold, ease(seg(t, PICK, 2800)));
+
+  let held: SceneFrame['maya']['held'] = null;
+  if (t >= PICK) {
+    // Зверёк поднимается с травы на руки: от места на траве (в координатах корпуса) к месту у груди.
+    // Тело Майи опущено на bodyDrop (присела): точку травы переводим в координаты опущенного тела.
+    const ground = toBody({ x: ANIMAL_X - stopX, y: -(LIE_BOTTOM - LIE_CENTER.y) * ANIMAL_SCALE - bodyDrop(rig) + rig.lift }, rig.bend);
+    const k = ease(seg(t, PICK, 2800));
+    held = { x: ground.x + (HOLD_SPOT.x - ground.x) * k, y: ground.y + (HOLD_SPOT.y - ground.y) * k };
+  }
+
+  return {
+    ...EMPTY,
+    maya: { x: walkX(t, stopX), rig, face: t >= 2450 ? 'joy' : 'smile', pill: false, held },
+    animal: t < PICK ? { x: ANIMAL_X, pose: 'lie', sick: false, hop: 0 } : null,
+    hearts: t >= 2800 ? { x: stopX + HOLD_SPOT.x + 62, y: GROUND + HOLD_SPOT.y - 20, k: seg(t, 2800, 4200) } : null,
+    star: rare && t >= 2650 ? { x: stopX + 92, y: 70, k: seg(t, 2650, 3100) } : null,
+  };
+}
+
+/** Лекарство: Майя подходит к аптечке, открывает её, достаёт таблетку, показывает → таблетка улетает в угол, +1. */
+function medicine(t: number): SceneFrame {
+  const reachHand = frontHand(RIGS.reach);
+  const stopX = MEDKIT_X - 16 - reachHand.x;
+  // Рука ныряет в аптечку: чуть ниже, чем просто тянется.
+  const dip = mixRig(RIGS.reach, RIGS.bend, 0.45);
+
+  let rig = walkRig(t);
+  if (t >= WALK_MS + SETTLE_MS) rig = mixRig(RIGS.stand, RIGS.reach, ease(seg(t, 1580, 2000)));
+  if (t >= 2350) rig = mixRig(RIGS.reach, dip, Math.sin(Math.PI * seg(t, 2350, 2650)));
+  if (t >= 2650) rig = mixRig(RIGS.reach, RIGS.give, ease(seg(t, 2650, 3100)));
+
+  const FLY = 3450;
+  const pillInHand = t >= 2500 && t < FLY;
+  const badge = { x: STAGE.width - 56, y: 50 };
+  let flyingPill: SceneFrame['flyingPill'] = null;
+  if (t >= FLY) {
+    const from = handOnStage(stopX, RIGS.give);
+    const k = ease(seg(t, FLY, 4000));
+    // Дугой вверх: к прямой добавляется горб.
+    flyingPill = {
+      x: from.x + (badge.x - from.x) * k,
+      y: from.y + (badge.y - from.y) * k - Math.sin(Math.PI * k) * 60,
+      scale: 1 - 0.4 * k,
+      opacity: k < 1 ? 1 : 0,
+    };
+  }
+
+  return {
+    ...EMPTY,
+    maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null },
+    medkit: { x: MEDKIT_X, lid: ease(seg(t, 2000, 2350)) },
+    flyingPill,
+    plusOne: t >= 3900 ? { ...badge, k: seg(t, 3900, 4250) } : null,
+  };
+}
+
+/** Лечение: больной зверёк лежит → Майя подходит с таблеткой, наклоняется, даёт её → искорки → зверёк встаёт здоровым. */
+function heal(t: number): SceneFrame {
+  const bendHand = frontHand(RIGS.bend);
+  const nose = { x: ANIMAL_X - (LIE_NOSE.x - 100) * ANIMAL_SCALE, y: GROUND - (LIE_BOTTOM - LIE_NOSE.y) * ANIMAL_SCALE };
+  const stopX = nose.x - 10 - bendHand.x;
+
+  let rig = walkRig(t);
+  if (t >= WALK_MS + SETTLE_MS) rig = mixRig(RIGS.stand, RIGS.bend, ease(seg(t, 1580, 2080)));
+  if (t >= 2650) rig = mixRig(RIGS.bend, RIGS.stand, ease(seg(t, 2650, 3150)));
+
+  const GIVE = 2080;
+  let flyingPill: SceneFrame['flyingPill'] = null;
+  if (t >= GIVE && t < 2330) {
+    const from = handOnStage(stopX, RIGS.bend);
+    const k = ease(seg(t, GIVE, 2330));
+    flyingPill = { x: from.x + (nose.x - from.x) * k, y: from.y + (nose.y - from.y) * k, scale: 1 - 0.5 * k, opacity: 1 - 0.6 * k };
+  }
+
+  const STAND_UP = 3100;
+  const standing = t >= STAND_UP;
+  const hop = standing && t < 3450 ? Math.sin(Math.PI * seg(t, STAND_UP, 3450)) * 26 : 0;
+  const center = { x: ANIMAL_X, y: GROUND - 30 };
+
+  return {
+    ...EMPTY,
+    maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null },
+    animal: { x: ANIMAL_X, pose: standing ? 'stand' : 'lie', sick: t < 2700, hop },
+    flyingPill,
+    sparkles: t >= 2330 && t < 3100 ? { ...center, k: seg(t, 2330, 3100) } : null,
+    hearts: t >= 3450 ? { x: ANIMAL_X, y: GROUND - STAND_BOTTOM * ANIMAL_SCALE - 20, k: seg(t, 3450, SCENE_DURATION.heal) } : null,
+  };
+}
+
+// --- Помощники ---
+
+const EMPTY: Omit<SceneFrame, 'maya'> = {
+  animal: null,
+  medkit: null,
+  flyingPill: null,
+  sparkles: null,
+  hearts: null,
+  star: null,
+  plusOne: null,
+};
+
+/** Доля пройденного отрезка [a, b]: 0 до начала, 1 после конца. */
+export function seg(t: number, a: number, b: number): number {
+  return Math.min(Math.max((t - a) / (b - a), 0), 1);
+}
+
+/** Плавно разогнаться и плавно остановиться. */
+export function ease(k: number): number {
+  return k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+}
+
+/** Где Майя: идёт равномерно от START_X до stopX, потом стоит. */
+function walkX(t: number, stopX: number): number {
+  return START_X + (stopX - START_X) * seg(t, 0, WALK_MS);
+}
+
+/** Поза на ходу: кадры шага сменяют друг друга плавно, на каждом шаге Майя чуть подпрыгивает; потом встаёт. */
+function walkRig(t: number): MayaRig {
+  const step = (Math.min(t, WALK_MS) / STEP_MS) * Math.PI;
+  const walking = mixRig(RIGS.walk1, RIGS.walk2, (1 - Math.cos(step)) / 2);
+  walking.lift = Math.abs(Math.sin(step)) * 5;
+  if (t <= WALK_MS) return walking;
+  return mixRig(walking, RIGS.stand, ease(seg(t, WALK_MS, WALK_MS + SETTLE_MS)));
+}
+
+/** Точку в координатах рисунка Майи перевести в координаты корпуса (до наклона вокруг бёдер). */
+function toBody(p: { x: number; y: number }, bend: number): { x: number; y: number } {
+  const b = (-bend * Math.PI) / 180;
+  const dy = p.y - HIP_Y;
+  return { x: p.x * Math.cos(b) - dy * Math.sin(b), y: p.x * Math.sin(b) + dy * Math.cos(b) + HIP_Y };
+}
+
+/** Кисть ближней руки в координатах сцены. */
+function handOnStage(mayaX: number, rig: MayaRig): { x: number; y: number } {
+  const h = frontHand(rig);
+  return { x: mayaX + h.x, y: GROUND + h.y };
+}
