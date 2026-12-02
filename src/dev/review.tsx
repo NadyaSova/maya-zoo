@@ -1,6 +1,6 @@
 // Страница «На рассмотрении»: крупно только то, что сейчас правится. Общая галерея — gallery.html.
 // Только для разработки: npm run dev → http://localhost:5180/review.html. В сборку не попадает.
-// Сейчас: кошка (шаг 10) и размеры видов друг относительно друга.
+// Сейчас: ласка (шаг 10) и размеры видов друг относительно друга.
 
 import { render } from 'preact';
 import { SPECIES } from '../config/species';
@@ -8,7 +8,8 @@ import { Animal } from '../art/Animal';
 import { POSES, type Pose } from '../art/common';
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
-const cat = SPECIES.find((s) => s.id === 'cat')!;
+/** Вид, который сейчас рисуется. */
+const subject = SPECIES.find((s) => s.id === 'weasel')!;
 
 /** Высота строки «рядом на траве», px: столько занимает хомяк; остальные — в size раз больше. */
 const ROW = 150;
@@ -16,7 +17,7 @@ const ROW = 150;
 function Review() {
   return (
     <main class="r">
-      <h1>На рассмотрении: кошка</h1>
+      <h1>На рассмотрении: {subject.title.toLowerCase()}</h1>
       <p class="r-muted">Только для разработки. Правки в src/art/ видны здесь сразу, без перезагрузки.</p>
 
       <section>
@@ -35,11 +36,11 @@ function Review() {
       {POSES.map((pose) => (
         <section key={pose}>
           <h2>{POSE_TITLE[pose]}</h2>
-          <div class="r-row">
-            {cat.colorings.flatMap((c) =>
+          <div class="r-row" style={{ gridTemplateColumns: `repeat(${Math.max(subject.colorings.length * 2, 4)}, 1fr)` }}>
+            {subject.colorings.flatMap((c) =>
               [false, true].map((sick) => (
                 <figure key={`${c.id}-${sick}`} class="r-cell">
-                  <Animal species="cat" coloring={c.id} pose={pose} sick={sick} />
+                  <Animal species={subject.id} coloring={c.id} pose={pose} sick={sick} />
                   <figcaption>
                     {c.title}, {sick ? 'болеет' : 'здорова'}
                   </figcaption>

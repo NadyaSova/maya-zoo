@@ -19,6 +19,7 @@ export interface ArtPoints {
 export const ART_POINTS: Record<SpeciesId, ArtPoints> = {
   hamster: { lieBottom: 162, lieCenter: { x: 100, y: 123 }, lieNose: { x: 158, y: 134 }, standBottom: 188 },
   cat: { lieBottom: 162, lieCenter: { x: 100, y: 124 }, lieNose: { x: 146, y: 116 }, standBottom: 189 },
+  weasel: { lieBottom: 162, lieCenter: { x: 100, y: 128 }, lieNose: { x: 150, y: 116 }, standBottom: 189 },
 };
 
 /** Середина клубка на руках (held) у всех видов: Майя держит зверька за эту точку (src/art/maya.tsx). */

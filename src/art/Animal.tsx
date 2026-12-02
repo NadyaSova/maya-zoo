@@ -9,12 +9,14 @@ import { findColoring, findSpecies, type SpeciesId } from '../config/species';
 import type { ArtProps, Pose } from './common';
 import { Cat } from './cat';
 import { Hamster } from './hamster';
+import { Weasel } from './weasel';
 
 export type { Pose } from './common';
 
 const ART: Record<SpeciesId, FunctionComponent<ArtProps>> = {
   hamster: Hamster,
   cat: Cat,
+  weasel: Weasel,
 };
 
 export interface AnimalProps {

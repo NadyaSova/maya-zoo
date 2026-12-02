@@ -49,6 +49,17 @@ const SPECIES_LIST = [
       { id: 'siamese', title: 'Сиамская', rarity: 'rare' },
     ],
   },
+  {
+    id: 'weasel',
+    title: 'Ласка',
+    size: 1.1,
+    colorings: [
+      // Коричневая со светлой манишкой от подбородка до живота.
+      { id: 'brown', title: 'Коричневая', rarity: 'common' },
+      // Вся белая, кончик хвоста чёрный — как горностай зимой.
+      { id: 'winter-white', title: 'Белая зимняя', rarity: 'rare' },
+    ],
+  },
 ] as const satisfies readonly SpeciesConfig[];
 
 export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];
