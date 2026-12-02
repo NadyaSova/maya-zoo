@@ -28,9 +28,9 @@ function heldOnStage(f: SceneFrame): { x: number; y: number } {
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 describe('сцены: общее', () => {
-  it.each(SCENE_TYPES)('%s длится 3–5 секунд (SPEC.md)', (type) => {
-    expect(SCENE_DURATION[type]).toBeGreaterThanOrEqual(3000);
-    expect(SCENE_DURATION[type]).toBeLessThanOrEqual(5000);
+  it.each(SCENE_TYPES)('%s длится 5–7 секунд (SPEC.md)', (type) => {
+    expect(SCENE_DURATION[type]).toBeGreaterThanOrEqual(5000);
+    expect(SCENE_DURATION[type]).toBeLessThanOrEqual(7000);
   });
 
   it.each(SCENE_TYPES)('%s: время до начала — первый кадр, после конца — последний (нажатие проматывает к нему)', (type) => {

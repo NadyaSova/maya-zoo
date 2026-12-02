@@ -2,6 +2,8 @@
 // Аптечка — группа <g>: дно стоит на y = 0, середина x = 0, ширина 124, высота 84.
 // Крышка откидывается назад, от Майи (Майя подходит слева): петля на правом краю.
 
+import { useId } from 'preact/hooks';
+
 const BOX = '#ffffff';
 const BOX_LINE = '#b59a8c';
 const CROSS = '#ef5a62';
@@ -12,12 +14,21 @@ const W = 124;
 const H = 84;
 const LID = 20;
 
+/** Таблетки в открытой аптечке: середина по x и небольшой наклон. Лежат почти плашмя. */
+const PILLS_INSIDE: readonly (readonly [number, number])[] = [
+  [-34, -6],
+  [-10, 8],
+  [16, -4],
+  [38, 10],
+];
+
 /** lid — насколько открыта крышка: 0 — закрыта, 1 — откинута. */
 export function Medkit({ lid = 0 }: { lid?: number }) {
   const left = -W / 2;
   const top = -H;
   const hingeX = W / 2;
   const hingeY = top + LID;
+  const clipId = `medkit-inside-${useId()}`;
   return (
     <g stroke-linejoin="round">
       <ellipse cx={0} cy={2} rx={W / 2 + 8} ry={7} fill="#000000" opacity={0.14} />
@@ -28,15 +39,22 @@ export function Medkit({ lid = 0 }: { lid?: number }) {
       {/* Корпус. */}
       <rect x={left} y={hingeY} width={W} height={H - LID} rx={10} fill={BOX} stroke={BOX_LINE} stroke-width={3.5} />
       {lid > 0 && (
-        // Открытая: видно розовое нутро и таблетки в нём.
+        // Открытая: сверху видно розовое нутро, в нём лежат таблетки. Таблетки обрезаны по краю нутра — не торчат наружу.
         <g>
-          <rect x={left + 6} y={hingeY - 2} width={W - 12} height={12} rx={5} fill={INSIDE} stroke={BOX_LINE} stroke-width={2} />
-          <g transform={`translate(-24 ${hingeY + 1}) rotate(-20)`}>
-            <Pill scale={0.8} />
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={left + 6} y={hingeY - 2} width={W - 12} height={14} rx={5} />
+            </clipPath>
+          </defs>
+          <rect x={left + 6} y={hingeY - 2} width={W - 12} height={14} rx={5} fill={INSIDE} />
+          <g clip-path={`url(#${clipId})`}>
+            {PILLS_INSIDE.map(([x, tilt]) => (
+              <g key={x} transform={`translate(${x} ${hingeY + 6}) rotate(${35 + tilt})`}>
+                <Pill scale={0.55} />
+              </g>
+            ))}
           </g>
-          <g transform={`translate(18 ${hingeY}) rotate(24)`}>
-            <Pill scale={0.8} />
-          </g>
+          <rect x={left + 6} y={hingeY - 2} width={W - 12} height={14} rx={5} fill="none" stroke={BOX_LINE} stroke-width={2} />
         </g>
       )}
       <Cross x={0} y={hingeY + (H - LID) / 2 + 2} size={34} />

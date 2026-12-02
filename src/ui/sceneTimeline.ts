@@ -11,8 +11,21 @@ export type SceneType = 'adopt' | 'medicine' | 'heal';
 
 export const SCENE_TYPES: readonly SceneType[] = ['adopt', 'medicine', 'heal'];
 
-/** Длительность сцены, мс. SPEC.md: 3–5 секунд. */
-export const SCENE_DURATION: Record<SceneType, number> = { adopt: 4200, medicine: 4300, heal: 4500 };
+/**
+ * Темп: расписание ниже записано в «быстрых» миллисекундах, а идёт в PACE раз медленнее.
+ * Чтобы ускорить или замедлить все сцены разом, достаточно поменять PACE.
+ */
+const PACE = 1.5;
+
+/** Длительность по расписанию, в «быстрых» миллисекундах. */
+const BASE_DURATION: Record<SceneType, number> = { adopt: 4200, medicine: 4300, heal: 4500 };
+
+/** Длительность сцены, мс. SPEC.md: 5–7 секунд. */
+export const SCENE_DURATION: Record<SceneType, number> = {
+  adopt: BASE_DURATION.adopt * PACE,
+  medicine: BASE_DURATION.medicine * PACE,
+  heal: BASE_DURATION.heal * PACE,
+};
 
 export const STAGE = { width: 640, height: 400 };
 export const GROUND = 352;
@@ -62,7 +75,7 @@ export interface SceneOptions {
 
 /** Кадр сцены в момент t (мс с начала). t за пределами сцены — первый или последний кадр. */
 export function sceneFrame(type: SceneType, t: number, options: SceneOptions = {}): SceneFrame {
-  const time = Math.min(Math.max(t, 0), SCENE_DURATION[type]);
+  const time = Math.min(Math.max(t / PACE, 0), BASE_DURATION[type]);
   if (type === 'adopt') return adopt(time, options.rare ?? false);
   if (type === 'medicine') return medicine(time);
   return heal(time);
@@ -174,7 +187,7 @@ function heal(t: number): SceneFrame {
     animal: { x: ANIMAL_X, pose: standing ? 'stand' : 'lie', sick: t < 2700, hop },
     flyingPill,
     sparkles: t >= 2330 && t < 3100 ? { ...center, k: seg(t, 2330, 3100) } : null,
-    hearts: t >= 3450 ? { x: ANIMAL_X, y: GROUND - STAND_BOTTOM * ANIMAL_SCALE - 20, k: seg(t, 3450, SCENE_DURATION.heal) } : null,
+    hearts: t >= 3450 ? { x: ANIMAL_X, y: GROUND - STAND_BOTTOM * ANIMAL_SCALE - 20, k: seg(t, 3450, BASE_DURATION.heal) } : null,
   };
 }
 
