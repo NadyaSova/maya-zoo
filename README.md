@@ -20,6 +20,8 @@ npm run preview    # посмотреть сборку
 
 Проверка в браузере без окна и снимок экрана 1280×800 — `scripts/check-page.mjs` (описание в начале файла).
 
+Что проверить руками на планшете после установки — [TABLET-CHECK.md](TABLET-CHECK.md).
+
 ## Публикация на GitHub Pages
 
 1. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
