@@ -46,8 +46,19 @@ describe('dayStatus', () => {
     for (let d = 2; d <= 9; d++) {
       const day = `2026-12-${String(d).padStart(2, '0')}`;
       expect(dayStatus(s, day).homework).toBe('none');
-      expect(dayStatus(s, day).shower).toBe('missed');
+      // 04.12 — пятница, выходной душа.
+      expect(dayStatus(s, day).shower).toBe(d === 4 ? 'off' : 'missed');
     }
+  });
+
+  it('выходной задания: не сделано — «off», сделано — «done»', () => {
+    const s0 = zoo([done('dishes', '2026-12-05')], [animal(1)]);
+    const s = processMissedDays(s0, at(2026, 12, 7), createRng(1));
+    // 04.12 — пятница: душ не нужен. 05.12 — суббота: посуда не нужна, но сделана.
+    expect(dayStatus(s, '2026-12-04')).toEqual({ shower: 'off', dishes: 'missed', homework: 'none' });
+    expect(dayStatus(s, '2026-12-05')).toEqual({ shower: 'missed', dishes: 'done', homework: 'none' });
+    // Сегодняшний выходной виден сразу, не дожидаясь конца дня. 11.12 — пятница.
+    expect(dayStatus(s, '2026-12-11').shower).toBe('off');
   });
 
   it('пропуск записан, даже если заражать было некого', () => {
@@ -109,6 +120,19 @@ describe('counters', () => {
     const c = counters(s, at(2026, 12, 4, 9));
     expect(c.streak).toBe(0);
     expect(c.bestStreak).toBe(2);
+  });
+
+  it('выходной задания серию не прерывает', () => {
+    // 03.12 — всё; 04.12 (пт) — только посуда; 05.12 (сб) — только душ; 06.12 — всё.
+    const s = zoo([...allDaily('2026-12-03', '2026-12-06'), done('dishes', '2026-12-04'), done('shower', '2026-12-05')]);
+    expect(counters(s, at(2026, 12, 6, 21)).streak).toBe(4);
+  });
+
+  it('в пятницу душ не нужен, но посуда нужна', () => {
+    const s = zoo([...allDaily('2026-12-03'), done('shower', '2026-12-04')]);
+    const c = counters(s, at(2026, 12, 5, 9));
+    expect(c.streak).toBe(0);
+    expect(c.bestStreak).toBe(1);
   });
 
   it('утро до 04:00 — ещё вчерашний день', () => {

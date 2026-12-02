@@ -3,9 +3,9 @@
 // входное состояние не меняется — возвращается новое.
 
 import { RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig } from '../config/species';
-import { findTask, TASKS, type TaskId } from '../config/tasks';
-import type { ActiveTimer, Animal, Completion, Reward, SicknessEvent, ZooState } from '../model/types';
-import { dayKey, nextDay, prevDay } from './days';
+import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
+import type { ActiveTimer, Animal, Completion, DayKey, Reward, SicknessEvent, ZooState } from '../model/types';
+import { dayKey, nextDay, prevDay, weekday } from './days';
 import { pickFrom, pickWeighted, type Rng } from './rng';
 
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
@@ -18,6 +18,11 @@ export class RuleError extends Error {
   }
 }
 
+/** Обязательно ли задание в этот день: ежедневное и день не выходной для него. */
+export function isRequired(task: TaskConfig, day: DayKey): boolean {
+  return task.daily && !task.daysOff.includes(weekday(day));
+}
+
 /** Момент окончания таймера. */
 export function timerEndsAt(timer: ActiveTimer): number {
   return timer.startedAt + timer.durationSec * 1000;
@@ -26,7 +31,8 @@ export function timerEndsAt(timer: ActiveTimer): number {
 /**
  * Пропуски за завершённые дни: после lastProcessedDay до вчерашнего включительно.
  * Каждое невыполненное ежедневное задание за каждый день делает больным одного случайного
- * здорового зверька; если здоровых нет — запись с animalId = null.
+ * здорового зверька; если здоровых нет — запись с animalId = null. Выходной задания
+ * (TaskConfig.daysOff) пропуском не считается.
  * Повторный вызов ничего не меняет: обработанные дни запоминаются в lastProcessedDay.
  *
  * Если таймер уже закончился, но ещё не засчитан, день его окончания и следующие дни ждут:
@@ -50,7 +56,7 @@ export function processMissedDays(state: ZooState, now: number, rng: Rng): ZooSt
 
   for (let day = nextDay(state.lastProcessedDay); day <= last; day = nextDay(day)) {
     for (const task of TASKS) {
-      if (!task.daily || done.has(`${day}|${task.id}`)) continue;
+      if (!isRequired(task, day) || done.has(`${day}|${task.id}`)) continue;
       const healthy = animals.map((a, i) => ({ a, i })).filter(({ a }) => !a.sick);
       if (healthy.length === 0) {
         events.push({ day, taskId: task.id, animalId: null });

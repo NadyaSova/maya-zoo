@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { daysBetween, dayKey, nextDay, prevDay } from './days';
+import { daysBetween, dayKey, nextDay, prevDay, weekday } from './days';
+
+describe('weekday', () => {
+  it('0 — воскресенье, 5 — пятница, 6 — суббота', () => {
+    expect(weekday('2026-12-06')).toBe(0);
+    expect(weekday('2026-12-04')).toBe(5);
+    expect(weekday('2026-12-05')).toBe(6);
+    expect(weekday('2028-02-29')).toBe(2);
+  });
+});
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem, см. vite.config.ts). */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();

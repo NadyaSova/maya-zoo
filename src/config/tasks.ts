@@ -12,12 +12,22 @@ export interface TaskConfig {
   daily: boolean;
   /** Длительность таймера в секундах; null — награда сразу после нажатия. */
   timerSec: number | null;
+  /**
+   * Выходные дни ежедневного задания: 0 — воскресенье, 1 — понедельник, …, 6 — суббота.
+   * В выходной задание можно не делать: пропуском оно не считается и серию не прерывает.
+   * Сделать его всё равно можно, награда обычная.
+   */
+  daysOff: readonly number[];
 }
 
+/** Дни недели для daysOff. */
+export const FRIDAY = 5;
+export const SATURDAY = 6;
+
 const TASK_LIST = [
-  { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60 },
-  { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 1 * 60 },
-  { id: 'homework', title: 'Сделать домашку', label: 'Домашка', icon: '📚', daily: false, timerSec: null },
+  { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60, daysOff: [FRIDAY] },
+  { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 1 * 60, daysOff: [SATURDAY] },
+  { id: 'homework', title: 'Сделать домашку', label: 'Домашка', icon: '📚', daily: false, timerSec: null, daysOff: [] },
 ] as const satisfies readonly TaskConfig[];
 
 export type TaskId = (typeof TASK_LIST)[number]['id'];

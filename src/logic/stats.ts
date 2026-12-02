@@ -4,9 +4,13 @@
 import { TASKS, type TaskId } from '../config/tasks';
 import type { DayKey, ZooState } from '../model/types';
 import { dayKey, nextDay } from './days';
+import { isRequired } from './rules';
 
-/** Отметка задания за день: сделано / пропущено / ни то ни другое (день не кончился, домашки не было). */
-export type TaskMark = 'done' | 'missed' | 'none';
+/**
+ * Отметка задания за день: сделано / пропущено / выходной задания (не сделано, и не надо) /
+ * ни то ни другое (день не кончился, домашки не было).
+ */
+export type TaskMark = 'done' | 'missed' | 'off' | 'none';
 
 /**
  * Отметки всех заданий за день. Сделано — есть выполнение в этот день.
@@ -18,6 +22,7 @@ export function dayStatus(state: ZooState, day: DayKey): Record<TaskId, TaskMark
   for (const task of TASKS) {
     if (state.completions.some((c) => c.day === day && c.taskId === task.id)) marks[task.id] = 'done';
     else if (state.sicknessEvents.some((e) => e.day === day && e.taskId === task.id)) marks[task.id] = 'missed';
+    else if (task.daily && !isRequired(task, day)) marks[task.id] = 'off';
     else marks[task.id] = 'none';
   }
   return marks;
@@ -30,7 +35,7 @@ export interface Counters {
   sick: number;
   /** Вылечено за всё время. */
   healed: number;
-  /** Серия: сколько дней подряд выполнены все ежедневные задания. Сегодня входит, если всё уже сделано. */
+  /** Серия: сколько дней подряд выполнены все обязательные задания. Сегодня входит, если всё уже сделано. */
   streak: number;
   /** Самая длинная серия за всё время. */
   bestStreak: number;
@@ -42,10 +47,10 @@ export function counters(state: ZooState, now: number): Counters {
   const byTask = Object.fromEntries(TASKS.map((t) => [t.id, 0])) as Record<TaskId, number>;
   for (const c of state.completions) byTask[c.taskId] += 1;
 
-  // Хороший день — выполнены все ежедневные задания. Серия — хорошие дни подряд.
-  const daily = TASKS.filter((t) => t.daily).map((t) => t.id);
+  // Хороший день — выполнены все обязательные в этот день задания (выходной задания не нужен).
+  // Серия — хорошие дни подряд.
   const done = new Set(state.completions.map((c) => `${c.day}|${c.taskId}`));
-  const good = (day: DayKey) => daily.every((id) => done.has(`${day}|${id}`));
+  const good = (day: DayKey) => TASKS.every((t) => !isRequired(t, day) || done.has(`${day}|${t.id}`));
 
   const today = dayKey(now);
   let run = 0;

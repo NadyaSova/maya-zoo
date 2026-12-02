@@ -58,21 +58,20 @@ function errorCode(fn: () => unknown): string | undefined {
 }
 
 describe('пропуски и болезнь', () => {
-  it('3 дня без душа и посуды при 10 здоровых → 6 больных', () => {
+  it('3 дня (ср–пт) без душа и посуды при 10 здоровых → 5 больных: в пятницу душ не нужен', () => {
     const s = processMissedDays(zoo(10), at(2026, 12, 5, 10), rng());
-    expect(sickCount(s)).toBe(6);
+    expect(sickCount(s)).toBe(5);
     expect(s.lastProcessedDay).toBe('2026-12-04');
     expect(s.sicknessEvents.map((e) => `${e.day} ${e.taskId}`)).toEqual([
       '2026-12-02 shower',
       '2026-12-02 dishes',
       '2026-12-03 shower',
       '2026-12-03 dishes',
-      '2026-12-04 shower',
       '2026-12-04 dishes',
     ]);
     // Каждый пропуск — свой зверёк, день болезни совпадает с днём пропуска.
     const ids = s.sicknessEvents.map((e) => e.animalId);
-    expect(new Set(ids).size).toBe(6);
+    expect(new Set(ids).size).toBe(5);
     for (const e of s.sicknessEvents) {
       expect(s.animals.find((a) => a.id === e.animalId)).toMatchObject({ sick: true, sickSince: e.day });
     }
@@ -81,8 +80,8 @@ describe('пропуски и болезнь', () => {
   it('3 дня пропусков при 2 здоровых → 2 больных, остальные пропуски записаны с animalId = null', () => {
     const s = processMissedDays(zoo(2), at(2026, 12, 5, 10), rng());
     expect(sickCount(s)).toBe(2);
-    expect(s.sicknessEvents).toHaveLength(6);
-    expect(s.sicknessEvents.filter((e) => e.animalId === null)).toHaveLength(4);
+    expect(s.sicknessEvents).toHaveLength(5);
+    expect(s.sicknessEvents.filter((e) => e.animalId === null)).toHaveLength(3);
     // Первыми заболевают те, кто был здоров в первый пропущенный день.
     expect(s.sicknessEvents.slice(0, 2).every((e) => e.animalId !== null)).toBe(true);
   });
@@ -117,15 +116,36 @@ describe('пропуски и болезнь', () => {
   it('обработка по дням даёт столько же больных, сколько за один раз', () => {
     let s = zoo(10);
     for (let d = 2; d <= 5; d++) s = processMissedDays(s, at(2026, 12, d, 4, 0), rng(d));
-    expect(sickCount(s)).toBe(6);
-    expect(s.sicknessEvents).toHaveLength(6);
+    expect(sickCount(s)).toBe(5);
+    expect(s.sicknessEvents).toHaveLength(5);
   });
 
-  it('неделя без приложения — все 7 дней сразу', () => {
+  it('неделя без приложения — все 7 дней сразу; душ в пятницу и посуда в субботу не пропуски', () => {
     const s = processMissedDays(zoo(20), at(2026, 12, 9, 8), rng());
     expect(s.lastProcessedDay).toBe('2026-12-08');
-    expect(s.sicknessEvents).toHaveLength(14);
-    expect(sickCount(s)).toBe(14);
+    expect(s.sicknessEvents).toHaveLength(12);
+    expect(sickCount(s)).toBe(12);
+  });
+
+  it('пятница — выходной душа, суббота — выходной посуды', () => {
+    // 04.12.2026 — пятница, 05.12 — суббота.
+    const s = processMissedDays(zoo(10), at(2026, 12, 6, 10), rng());
+    expect(s.sicknessEvents.map((e) => `${e.day} ${e.taskId}`)).toEqual([
+      '2026-12-02 shower',
+      '2026-12-02 dishes',
+      '2026-12-03 shower',
+      '2026-12-03 dishes',
+      '2026-12-04 dishes',
+      '2026-12-05 shower',
+    ]);
+  });
+
+  it('в выходной задание всё равно можно сделать — награда обычная, один раз', () => {
+    const friday = at(2026, 12, 4, 18);
+    expect(canComplete(zoo(0), 'shower', friday)).toBe(true);
+    const { state, reward } = completeTask(zoo(0), 'shower', friday, rng());
+    expect(reward.kind).toBe('animal');
+    expect(canComplete(state, 'shower', friday)).toBe(false);
   });
 
   it('каждое задание считается отдельно; домашка не ежедневная', () => {
@@ -349,10 +369,8 @@ describe('таймер', () => {
       '2026-12-02 shower',
       '2026-12-02 dishes',
       '2026-12-03 dishes',
-      '2026-12-04 shower',
       '2026-12-04 dishes',
       '2026-12-05 shower',
-      '2026-12-05 dishes',
     ]);
   });
 

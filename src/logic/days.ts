@@ -42,6 +42,11 @@ export function daysBetween(fromKey: DayKey, toKey: DayKey): number {
   return Math.round((toUtc(toKey) - toUtc(fromKey)) / MS_PER_DAY);
 }
 
+/** День недели: 0 — воскресенье, …, 6 — суббота. */
+export function weekday(key: DayKey): number {
+  return new Date(toUtc(key)).getUTCDay();
+}
+
 function toUtc(key: DayKey): number {
   const m = DAY_RE.exec(key);
   if (!m) throw new Error(`Неверный день: ${key}`);
