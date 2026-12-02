@@ -1,4 +1,4 @@
-// Главный экран: вольер, кнопки заданий, аптечка, таймер, сцены награды и лечения; шестерёнка — шаг 7.
+// Главный экран: вольер, кнопки заданий, аптечка, таймер, сцены награды и лечения, настройки.
 // Здесь живёт состояние зоопарка: загрузка, проверка пропущенных дней и закончившегося таймера,
 // сохранение после каждого изменения.
 //
@@ -11,12 +11,15 @@ import { findTask, type TaskId } from './config/tasks';
 import { completeTask, healAnimal, RuleError, timerEndsAt } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, Reward, ZooState } from './model/types';
+import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
 import { openZooDb, type ZooDb } from './storage/db';
 import { loadState, saveState } from './storage/repo';
 import { Enclosure } from './ui/Enclosure';
 import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
+import { SettingsGear } from './ui/SettingsGear';
+import { SettingsScreen } from './ui/SettingsScreen';
 import { playAdoptSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
@@ -84,6 +87,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   const sceneKey = useRef(0);
   const sceneClosedAt = useRef(0);
   const [healMode, setHealMode] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /**
    * Приложение на экране. Пока оно свёрнуто, сцена не идёт: таймер мог закончиться в фоне,
    * и Майя должна увидеть сцену, когда откроет приложение. Свернули посреди сцены — при открытии она начнётся заново.
@@ -207,6 +211,26 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     playScene('heal', current, false);
   }
 
+  function onOpenSettings() {
+    setHealMode(false);
+    setNow(Date.now());
+    setSettingsOpen(true);
+  }
+
+  function onExport() {
+    downloadBackup(stateRef.current, Date.now());
+  }
+
+  /**
+   * Зоопарк заменён копией. Сцены в очереди относятся к старому зоопарку — убрать их.
+   * Потом обычная проверка: таймер из копии мог закончиться, а дни после копии — пройти без заданий.
+   */
+  function onReplace(next: ZooState) {
+    setScenes([]);
+    void commit(next);
+    checkDays();
+  }
+
   /** В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. */
   function onScreenPointerDown(e: PointerEvent) {
     if (!healMode) return;
@@ -262,10 +286,11 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
         <MedkitButton count={shownMedicines} sick={sickCount} active={healMode} onPress={onMedkit} />
       </TasksPanel>
 
-      <button class="settings-btn" type="button" aria-label="Настройки">
-        ⚙️
-      </button>
+      <SettingsGear onOpen={onOpenSettings} />
 
+      {settingsOpen && (
+        <SettingsScreen state={state} now={now} onClose={() => setSettingsOpen(false)} onExport={onExport} onReplace={onReplace} />
+      )}
       {timer && <TimerScreen state={state} onCancel={onCancelTimer} />}
       {scene && visible && (
         <Scene key={scene.key} type={scene.type} animal={scene.animal} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />

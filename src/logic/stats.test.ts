@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import type { TaskId } from '../config/tasks';
+import { createInitialState } from '../model/state';
+import type { Animal, Completion, ZooState } from '../model/types';
+import { createRng } from './rng';
+import { processMissedDays } from './rules';
+import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth } from './stats';
+
+/** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
+const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+/** День первого запуска во всех тестах — 01.12.2026. */
+const FIRST = at(2026, 12, 1, 10);
+
+function animal(i: number, sick = false): Animal {
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick, sickSince: sick ? '2026-12-01' : null, x: 0.5, y: 0.5 };
+}
+
+function done(taskId: TaskId, day: string, n = 0): Completion {
+  return { id: `c-${taskId}-${day}-${n}`, taskId, day, completedAt: FIRST, reward: { kind: 'medicine' } };
+}
+
+/** Душ и посуда в каждый из дней. */
+function allDaily(...days: string[]): Completion[] {
+  return days.flatMap((d) => [done('shower', d), done('dishes', d)]);
+}
+
+function zoo(completions: Completion[] = [], animals: Animal[] = []): ZooState {
+  return { ...createInitialState(FIRST), animals, completions };
+}
+
+describe('dayStatus', () => {
+  it('сделано, пропущено и ни то ни другое', () => {
+    // 01.12 — душ; 02.12 — ничего; 03.12 (сегодня) — домашка.
+    const s0 = zoo([done('shower', '2026-12-01'), done('homework', '2026-12-03')], [animal(1), animal(2), animal(3)]);
+    const s = processMissedDays(s0, at(2026, 12, 3), createRng(1));
+
+    // День первого запуска не штрафуется: посуда там «none», а не «missed».
+    expect(dayStatus(s, '2026-12-01')).toEqual({ shower: 'done', dishes: 'none', homework: 'none' });
+    expect(dayStatus(s, '2026-12-02')).toEqual({ shower: 'missed', dishes: 'missed', homework: 'none' });
+    // Сегодня ещё не кончилось — пропусков нет.
+    expect(dayStatus(s, '2026-12-03')).toEqual({ shower: 'none', dishes: 'none', homework: 'done' });
+  });
+
+  it('домашка никогда не бывает пропущенной', () => {
+    const s = processMissedDays(zoo(), at(2026, 12, 10), createRng(1));
+    for (let d = 2; d <= 9; d++) {
+      const day = `2026-12-${String(d).padStart(2, '0')}`;
+      expect(dayStatus(s, day).homework).toBe('none');
+      expect(dayStatus(s, day).shower).toBe('missed');
+    }
+  });
+
+  it('пропуск записан, даже если заражать было некого', () => {
+    const s = processMissedDays(zoo(), at(2026, 12, 3), createRng(1));
+    expect(s.animals).toHaveLength(0);
+    expect(dayStatus(s, '2026-12-02').shower).toBe('missed');
+  });
+});
+
+describe('counters', () => {
+  it('зверьки, больные, вылечено, выполнения по заданиям', () => {
+    const s: ZooState = {
+      ...zoo(
+        [done('shower', '2026-12-01'), done('homework', '2026-12-01', 1), done('homework', '2026-12-01', 2)],
+        [animal(1), animal(2, true), animal(3, true)],
+      ),
+      healEvents: [
+        { animalId: 'a1', healedAt: FIRST },
+        { animalId: 'a1', healedAt: FIRST + 1 },
+      ],
+    };
+    const c = counters(s, at(2026, 12, 1, 20));
+    expect(c.animals).toBe(3);
+    expect(c.sick).toBe(2);
+    expect(c.healed).toBe(2);
+    expect(c.byTask).toEqual({ shower: 1, dishes: 0, homework: 2 });
+  });
+
+  it('пустой зоопарк — всё по нулям', () => {
+    const c = counters(zoo(), FIRST);
+    expect(c).toEqual({ animals: 0, sick: 0, healed: 0, streak: 0, bestStreak: 0, byTask: { shower: 0, dishes: 0, homework: 0 } });
+  });
+
+  it('серия считает дни, когда сделаны все ежедневные задания; домашка не нужна', () => {
+    const s = zoo(allDaily('2026-12-01', '2026-12-02', '2026-12-03'));
+    expect(counters(s, at(2026, 12, 3, 21)).streak).toBe(3);
+  });
+
+  it('сегодня ещё не всё сделано — серия тянется со вчера, а не обнуляется', () => {
+    const s = zoo([...allDaily('2026-12-01', '2026-12-02'), done('shower', '2026-12-03')]);
+    expect(counters(s, at(2026, 12, 3, 9)).streak).toBe(2);
+  });
+
+  it('сегодня всё сделано — сегодня входит в серию', () => {
+    const s = zoo(allDaily('2026-12-01', '2026-12-02', '2026-12-03'));
+    expect(counters(s, at(2026, 12, 3, 9)).streak).toBe(3);
+  });
+
+  it('вчера не всё сделано — серия обнулилась, рекорд остался', () => {
+    // 01–03 — всё; 04 — только душ; 05 — всё; 06 — сегодня, ещё ничего.
+    const s = zoo([...allDaily('2026-12-01', '2026-12-02', '2026-12-03', '2026-12-05'), done('shower', '2026-12-04')]);
+    const c = counters(s, at(2026, 12, 6, 9));
+    expect(c.streak).toBe(1);
+    expect(c.bestStreak).toBe(3);
+  });
+
+  it('вчера пропуск, сегодня ещё ничего — серия 0', () => {
+    const s = zoo(allDaily('2026-12-01', '2026-12-02'));
+    const c = counters(s, at(2026, 12, 4, 9));
+    expect(c.streak).toBe(0);
+    expect(c.bestStreak).toBe(2);
+  });
+
+  it('утро до 04:00 — ещё вчерашний день', () => {
+    const s = zoo(allDaily('2026-12-01', '2026-12-02'));
+    // 03.12 в 03:30 — это ещё 02.12, и он сделан.
+    expect(counters(s, at(2026, 12, 3, 3, 30)).streak).toBe(2);
+  });
+});
+
+describe('календарь', () => {
+  it('декабрь 2026: неделя с воскресенья, 1-е — вторник', () => {
+    const g = monthGrid({ year: 2026, month: 12 });
+    expect(g).toHaveLength(5);
+    expect(g[0]).toEqual([null, null, '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+    expect(g[4]).toEqual(['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', null, null]);
+  });
+
+  it('февраль 2026 начинается в воскресенье и занимает ровно 4 недели', () => {
+    const g = monthGrid({ year: 2026, month: 2 });
+    expect(g).toHaveLength(4);
+    expect(g[0]![0]).toBe('2026-02-01');
+    expect(g[3]![6]).toBe('2026-02-28');
+  });
+
+  it('високосный февраль 2028 — 29 дней', () => {
+    expect(monthGrid({ year: 2028, month: 2 }).flat().filter(Boolean)).toHaveLength(29);
+  });
+
+  it('листание через границу года', () => {
+    expect(shiftMonth({ year: 2026, month: 12 }, 1)).toEqual({ year: 2027, month: 1 });
+    expect(shiftMonth({ year: 2027, month: 1 }, -1)).toEqual({ year: 2026, month: 12 });
+    expect(shiftMonth({ year: 2026, month: 3 }, -15)).toEqual({ year: 2024, month: 12 });
+    expect(monthOf('2026-12-05')).toEqual({ year: 2026, month: 12 });
+    expect(compareMonths({ year: 2026, month: 12 }, { year: 2027, month: 1 })).toBeLessThan(0);
+    expect(compareMonths({ year: 2027, month: 1 }, { year: 2027, month: 1 })).toBe(0);
+  });
+});
