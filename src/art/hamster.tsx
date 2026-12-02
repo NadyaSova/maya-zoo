@@ -208,46 +208,51 @@ const LOAF_BODY =
   'M30 160 C14 158 12 130 26 112 C40 94 70 86 100 86 C130 86 160 88 176 104 C190 118 194 140 186 152 C182 158 176 160 168 160 Z';
 
 /**
- * Лежит пухлым «хлебушком», мордочкой к нам вполоборота вправо. Нижняя половина светлая, уши круглые, как в
- * других позах: ближнее (левое) целиком на теле, дальнее (правое) выглядывает из-за склона головы.
- * Обе передние лапки подогнуты под мордочкой, задняя торчит сзади.
+ * Серый треугольник «хлебушка», ориентиры как у стоящего: вершина на носу (158, 134), стороны выгнуты дугой
+ * и чуть заходят под внутренние края глаз. Левая сторона кончается у ближнего уха (под ним), правая — у
+ * дальнего, на краю головы. Верх — дуга от уха к уху.
+ */
+const LOAF_MARK = 'M158 134 Q140 124 139 103 A22 22 0 0 1 172 100 Q179 124 158 134 Z';
+
+/**
+ * Лежит пухлым «хлебушком», мордочкой к нам вполоборота вправо. Нижняя половина светлая. Уши — полукруги с зеркальным
+ * наклоном: ближнее (левое) целиком на теле, дальнее (правое) выглядывает из-за склона головы.
+ * Обе передние лапки подогнуты под мордочкой у переднего края, задняя торчит сзади.
  */
 function LieLoaf({ p, sick, triangle, clipId }: Look) {
   const face = { x: 158, y: 134, scale: 0.85 };
-  const nearEar = { x: 114, y: 104, r: 13 };
-  const farEar = { x: 166, y: 95, r: 12 };
+  // Ближнее ухо — полукруг: (x, y) — середина прямого края, наклон — градусы, минус — назад, от мордочки.
+  const nearEar = { x: 130, y: 106, r: 14, tilt: -25 };
+  // Дальнее — такой же полукруг, наклон зеркальный, вперёд; прямой край спрятан за головой.
+  const farEar = { x: 167, y: 101, r: 14, tilt: 28 };
   const body = () => <path d={LOAF_BODY} />;
   return (
     <g>
       <Shadow cx={102} cy={164} rx={88} />
       <Paw p={p} x={24} y={157} rx={10} ry={5} />
-      {/* Дальнее ухо видно сбоку — сплошного цвета, без розового. */}
-      <Ear p={p} {...farEar} inner={false} />
+      <HalfEar p={p} {...farEar} />
       <Outlined fill={p.body} stroke={p.outline} draw={body} />
       <defs>
         <clipPath id={`${clipId}-loaf`}>{body()}</clipPath>
       </defs>
       <path d="M0 134 C40 126 80 144 118 142 C140 141 156 150 200 142 L200 170 L0 170 Z" fill={p.belly} clip-path={`url(#${clipId}-loaf)`} />
-      {/* Треугольник — от носа вверх между ушами: левая сторона идёт к внутреннему краю ближнего уха,
-          правая — к середине дальнего. Капля — на лбу между ближним ухом и левым глазом. */}
+      {/* Капля — под левым глазом, у щеки; может чуть прикрыть кончик усика. */}
       <Face
         p={p}
         sick={sick}
         place={face}
         eyes={sick ? 'sick' : 'open'}
         triangle={triangle}
-        markTo={[
-          [nearEar.x + 10, nearEar.y - 4],
-          [farEar.x, farEar.y],
-        ]}
+        mark={LOAF_MARK}
         clipId={clipId}
         clipShape={body}
-        drop={[-28, -40]}
+        drop={[-40, -6]}
       />
       {/* Ближнее ухо — внутри силуэта, под краем спины, поверх треугольника. */}
-      <Ear p={p} {...nearEar} />
-      <Paw p={p} x={126} y={158} rx={11} ry={5} toes />
-      <Paw p={p} x={154} y={159} rx={11} ry={5} toes />
+      <HalfEar p={p} {...nearEar} />
+      {/* Передние лапки — под мордочкой, у переднего края тела. */}
+      <Paw p={p} x={146} y={158} rx={11} ry={5} toes />
+      <Paw p={p} x={172} y={157} rx={11} ry={5} toes />
     </g>
   );
 }
@@ -294,6 +299,22 @@ function Ear({ p, x, y, r, inner = true }: { p: HamsterPalette; x: number; y: nu
   );
 }
 
+/**
+ * Ухо полукругом, прижатое к голове: (x, y) — середина прямого края, tilt — наклон в градусах.
+ * Обведена только дуга: прямой край сливается с головой.
+ */
+function HalfEar({ p, x, y, r, tilt }: { p: HamsterPalette; x: number; y: number; r: number; tilt: number }) {
+  const ri = r * 0.55;
+  const arc = (rr: number) => `M${x - rr} ${y} A${rr} ${rr} 0 0 1 ${x + rr} ${y}`;
+  return (
+    <g transform={`rotate(${tilt} ${x} ${y})`}>
+      <path d={`${arc(r)} Z`} fill={p.ear} />
+      <path d={`${arc(ri)} Z`} fill={p.earInner} />
+      <path d={arc(r)} fill="none" stroke={p.outline} stroke-width={3} stroke-linecap="round" />
+    </g>
+  );
+}
+
 function Paw({ p, x, y, rx, ry, toes }: { p: HamsterPalette; x: number; y: number; rx: number; ry: number; toes?: boolean }) {
   return (
     <g>
@@ -332,10 +353,10 @@ interface FaceProps {
   /** Есть ли у раскраски серый треугольник. */
   triangle: boolean;
   /**
-   * Через какие две точки (в координатах рисунка) идут стороны треугольника от носа. Без них — форма
-   * стоящего хомяка, в координатах мордочки.
+   * Свой контур серого треугольника, в координатах рисунка. Без него — форма стоящего хомяка, в координатах
+   * мордочки.
    */
-  markTo?: readonly [readonly [number, number], readonly [number, number]];
+  mark?: string;
   clipId: string;
   /** Голова (или весь клубок): серый треугольник обрезается по ней. */
   clipShape: () => ComponentChildren;
@@ -347,7 +368,7 @@ interface FaceProps {
  * Мордочка. Координаты внутри — от носа (0, 0). Слои снизу вверх: светлая мордочка, серый треугольник,
  * щёчки, глаза, нос, рот, усы.
  */
-function Face({ p, sick, place, eyes, triangle, markTo, clipId, clipShape, drop = [38, -30] }: FaceProps) {
+function Face({ p, sick, place, eyes, triangle, mark, clipId, clipShape, drop = [38, -30] }: FaceProps) {
   const at = `translate(${place.x} ${place.y}) scale(${place.scale})`;
   return (
     <g>
@@ -361,12 +382,8 @@ function Face({ p, sick, place, eyes, triangle, markTo, clipId, clipShape, drop 
               форма та же (в координатах мордочки), чтобы треугольник не сужался. Он продлён за край головы,
               а clipPath срезает его по голове: верхняя сторона совпадает с краем головы, уши не закрашены. */}
           <g clip-path={`url(#${clipId})`}>
-            {markTo ? (
-              // Стороны идут от носа через заданные точки и продлены за край головы.
-              <path
-                d={`M${place.x} ${place.y} ${markTo.map(([x, y]) => `L${place.x + (x - place.x) * 2} ${place.y + (y - place.y) * 2}`).join(' ')} Z`}
-                fill={p.mark}
-              />
+            {mark ? (
+              <path d={mark} fill={p.mark} />
             ) : (
               // Стороны чуть выгнуты дугой, как у буквы U.
               <path transform={at} d="M0 0 Q-31 -31 -45 -72 L60 -78 Q38 -33 0 0 Z" fill={p.mark} />

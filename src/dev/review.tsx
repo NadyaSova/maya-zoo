@@ -11,7 +11,7 @@ const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит
 const hamster = SPECIES.find((s) => s.id === 'hamster')!;
 
 const LIE_VARIANTS: { id: LieVariant; title: string }[] = [
-  { id: 'loaf', title: 'Лежит, вариант 1: пухлый «хлебушек», мордочкой к нам, круглые уши, ближнее — на теле' },
+  { id: 'loaf', title: 'Лежит, вариант 1: пухлый «хлебушек», мордочкой к нам, уши полукругами, лапки под мордочкой' },
   { id: 'side', title: 'Лежит, вариант 2: вытянулся, вид сбоку' },
 ];
 
