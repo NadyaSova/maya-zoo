@@ -2,8 +2,10 @@
 
 export interface TaskConfig {
   id: string;
-  /** Подпись на кнопке. */
+  /** Полное название (для экранного диктора и статистики). */
   title: string;
+  /** Короткая подпись на кнопке. */
+  label: string;
   /** Иконка кнопки (пока эмодзи). */
   icon: string;
   /** Ежедневное: выполняется раз в день, пропуск делает зверька больным. */
@@ -13,9 +15,9 @@ export interface TaskConfig {
 }
 
 const TASK_LIST = [
-  { id: 'shower', title: 'Принять душ', icon: '🚿', daily: true, timerSec: 5 * 60 },
-  { id: 'dishes', title: 'Убрать посуду', icon: '🍽️', daily: true, timerSec: 2 * 60 },
-  { id: 'homework', title: 'Сделать домашку', icon: '📚', daily: false, timerSec: null },
+  { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60 },
+  { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 2 * 60 },
+  { id: 'homework', title: 'Сделать домашку', label: 'Домашка', icon: '📚', daily: false, timerSec: null },
 ] as const satisfies readonly TaskConfig[];
 
 export type TaskId = (typeof TASK_LIST)[number]['id'];
