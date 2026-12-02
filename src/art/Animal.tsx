@@ -9,6 +9,7 @@ import { findColoring, findSpecies, type SpeciesId } from '../config/species';
 import type { ArtProps, Pose } from './common';
 import { Cat } from './cat';
 import { Hamster } from './hamster';
+import { Snake } from './snake';
 import { Weasel } from './weasel';
 import { Wombat } from './wombat';
 
@@ -19,6 +20,7 @@ const ART: Record<SpeciesId, FunctionComponent<ArtProps>> = {
   cat: Cat,
   weasel: Weasel,
   wombat: Wombat,
+  snake: Snake,
 };
 
 export interface AnimalProps {

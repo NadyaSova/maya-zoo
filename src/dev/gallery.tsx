@@ -20,7 +20,7 @@ const CROWDS = [5, 10, 20].map((n) => {
 });
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
-const RARITY_TITLE = { common: 'обычная', rare: 'редкая' } as const;
+const RARITY_TITLE = { common: 'обычная', rare: 'редкая', 'very-rare': 'очень редкая' } as const;
 
 function Gallery() {
   return (
@@ -42,7 +42,7 @@ function Gallery() {
               <Fragment key={c.id}>
                 <div class="g-label">
                   <b>{c.title}</b>
-                  <span class={c.rarity === 'rare' ? 'g-rare' : 'g-muted'}>
+                  <span class={c.rarity === 'common' ? 'g-muted' : 'g-rare'}>
                     {RARITY_TITLE[c.rarity]}, вес {RARITY_WEIGHT[c.rarity]}
                   </span>
                 </div>

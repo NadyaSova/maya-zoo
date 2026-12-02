@@ -1,6 +1,6 @@
 // Страница «На рассмотрении»: крупно только то, что сейчас правится. Общая галерея — gallery.html.
 // Только для разработки: npm run dev → http://localhost:5180/review.html. В сборку не попадает.
-// Сейчас: вомбат (шаг 10) и размеры видов друг относительно друга.
+// Сейчас: змея (шаг 10) и размеры видов друг относительно друга.
 
 import { render } from 'preact';
 import { SPECIES } from '../config/species';
@@ -9,9 +9,9 @@ import { POSES, type Pose } from '../art/common';
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
 /** Вид, который сейчас рисуется. */
-const subject = SPECIES.find((s) => s.id === 'wombat')!;
+const subject = SPECIES.find((s) => s.id === 'snake')!;
 /** Подпись здорового — по роду названия вида. */
-const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здорова', weasel: 'здорова', wombat: 'здоров' };
+const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здорова', weasel: 'здорова', wombat: 'здоров', snake: 'здорова' };
 
 /** Высота строки «рядом на траве», px: столько занимает хомяк; остальные — в size раз больше. */
 const ROW = 150;

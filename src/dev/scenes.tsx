@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 import { AnimalArt } from '../art/Animal';
 import { MAYA_POSES, MayaPicture, type MayaPose } from '../art/maya';
 import { Medkit, Pill } from '../art/medkit';
-import { SPECIES, type SpeciesId } from '../config/species';
+import { SPECIES, isRare as isRareColoring, type SpeciesId } from '../config/species';
 import { Scene, SceneStage, type SceneAnimal } from '../ui/Scene';
 import { SCENE_DURATION, SCENE_TYPES, sceneFrame, type SceneType } from '../ui/sceneTimeline';
 import '../styles.css';
@@ -76,7 +76,7 @@ function Demo() {
           {speciesConfig.colorings.map((c) => (
             <button key={c.id} type="button" class={c.id === coloring ? 'd-on' : ''} onClick={() => setColoring(c.id)}>
               {c.title}
-              {c.rarity === 'rare' ? ' ⭐' : ''}
+              {c.rarity === 'very-rare' ? ' ⭐⭐' : c.rarity === 'rare' ? ' ⭐' : ''}
             </button>
           ))}
         </div>
@@ -174,7 +174,7 @@ function storyTimes(type: SceneType): number[] {
 }
 
 function isRare(a: SceneAnimal): boolean {
-  return SPECIES.find((s) => s.id === a.species)?.colorings.find((c) => c.id === a.coloring)?.rarity === 'rare';
+  return isRareColoring(SPECIES.find((s) => s.id === a.species)?.colorings.find((c) => c.id === a.coloring)?.rarity);
 }
 
 // Один элемент стилей на страницу: при правке файла Vite перезапускает модуль без перезагрузки.

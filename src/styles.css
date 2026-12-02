@@ -155,6 +155,25 @@ body {
   }
 }
 
+/* Змея ползёт плавно: верх покачивается из стороны в сторону, низ на месте */
+.zoo-walk.zoo-glide {
+  animation-name: zoo-glide;
+  animation-duration: 0.8s;
+}
+
+.zoo-walk-slow.zoo-glide {
+  animation-duration: 2s;
+}
+
+@keyframes zoo-glide {
+  from {
+    transform: skewX(-6deg);
+  }
+  to {
+    transform: skewX(6deg);
+  }
+}
+
 /* Панель заданий */
 .panel {
   display: flex;

@@ -2,10 +2,16 @@
 // Новый вид — одна запись в SPECIES_LIST и рисунок в src/art/ (палитры раскрасок — там же, по id раскраски).
 // Конфиг не импортирует рисунки: правила (src/logic/) пользуются им без Preact и SVG.
 
-export type Rarity = 'common' | 'rare';
+/** very-rare — ещё реже редкой (жёлтый питон). */
+export type Rarity = 'common' | 'rare' | 'very-rare';
 
-/** Вес раскраски при выборе нового зверька: обычная выпадает в 5 раз чаще редкой. */
-export const RARITY_WEIGHT: Record<Rarity, number> = { common: 10, rare: 2 };
+/** Вес раскраски при выборе нового зверька: обычная выпадает в 5 раз чаще редкой, очень редкая — вдвое реже редкой. */
+export const RARITY_WEIGHT: Record<Rarity, number> = { common: 10, rare: 2, 'very-rare': 1 };
+
+/** Редкая или очень редкая: в сцене «Новый друг» звёздочка и «Редкий!». */
+export function isRare(rarity: Rarity | undefined): boolean {
+  return rarity === 'rare' || rarity === 'very-rare';
+}
 
 export interface ColoringConfig {
   id: string;
@@ -21,6 +27,8 @@ export interface SpeciesConfig {
    * кошка лишь чуть больше хомяка, вомбат — примерно как кошка, тигр — самый крупный.
    */
   size: number;
+  /** Ползёт плавно, покачиваясь, а не переваливаясь на лапках (змея). */
+  glides?: boolean;
   colorings: readonly ColoringConfig[];
 }
 
@@ -69,6 +77,22 @@ const SPECIES_LIST = [
       { id: 'gray', title: 'Серый', rarity: 'common' },
     ],
   },
+  {
+    id: 'snake',
+    title: 'Змея',
+    size: 1.2,
+    glides: true,
+    colorings: [
+      { id: 'green', title: 'Зелёная', rarity: 'common' },
+      { id: 'yellow', title: 'Жёлтая', rarity: 'common' },
+      // Коралловая с чёрными полосами в жёлтой кайме.
+      { id: 'coral-striped', title: 'Коралловая полосатая', rarity: 'rare' },
+      // Королевский питон: тёмно-коричневый с крупными светлыми пятнами.
+      { id: 'python-brown', title: 'Коричневый питон', rarity: 'common' },
+      // Питон-альбинос: кремово-белый с жёлтыми пятнами.
+      { id: 'python-yellow', title: 'Жёлтый питон', rarity: 'very-rare' },
+    ],
+  },
 ] as const satisfies readonly SpeciesConfig[];
 
 export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];
@@ -92,6 +116,11 @@ export function isSpeciesId(x: unknown): x is SpeciesId {
 /** Размер вида относительно хомяка; неизвестный вид — как хомяк. */
 export function speciesSize(id: string): number {
   return findSpecies(id)?.size ?? 1;
+}
+
+/** Ползёт ли вид плавно (без лапок): в вольере он покачивается, а не переваливается. */
+export function speciesGlides(id: string): boolean {
+  return findSpecies(id)?.glides ?? false;
 }
 
 export function findColoring(speciesId: string, coloringId: string): ColoringConfig | undefined {

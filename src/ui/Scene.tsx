@@ -9,7 +9,7 @@ import { AnimalArt } from '../art/Animal';
 import { Maya } from '../art/maya';
 import { Medkit, Pill } from '../art/medkit';
 import { ART_POINTS, HELD_CENTER } from '../art/points';
-import { findColoring, type SpeciesId } from '../config/species';
+import { findColoring, isRare, type SpeciesId } from '../config/species';
 import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 export type { SceneType } from './sceneTimeline';
@@ -77,7 +77,7 @@ export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: ScenePro
     setTimeout(finish, SKIP_CLOSE_MS);
   };
 
-  const rare = animal ? findColoring(animal.species, animal.coloring)?.rarity === 'rare' : false;
+  const rare = animal ? isRare(findColoring(animal.species, animal.coloring)?.rarity) : false;
   const f = sceneFrame(type, t, { rare, species: animal?.species });
 
   return (

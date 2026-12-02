@@ -312,6 +312,21 @@ describe('раскраска', () => {
     expect(rare / n).toBeGreaterThan(0.08);
     expect(rare / n).toBeLessThan(0.1);
   });
+
+  it('очень редкая выпадает вдвое реже редкой: жёлтый питон — 1 из 33, коралловая — 2 из 33', () => {
+    const snake = findSpecies('snake')!;
+    const r = rng(7);
+    const n = 33_000;
+    const count = { 'python-yellow': 0, 'coral-striped': 0 } as Record<string, number>;
+    for (let i = 0; i < n; i++) {
+      const id = rollColoring(snake, r).id;
+      if (id in count) count[id]!++;
+    }
+    expect(count['python-yellow']! / n).toBeGreaterThan(0.026);
+    expect(count['python-yellow']! / n).toBeLessThan(0.035);
+    expect(count['coral-striped']! / n).toBeGreaterThan(0.055);
+    expect(count['coral-striped']! / n).toBeLessThan(0.066);
+  });
 });
 
 describe('таймер', () => {

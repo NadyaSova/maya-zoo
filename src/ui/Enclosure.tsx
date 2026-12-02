@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
 import { Lawn } from '../art/lawn';
-import { speciesSize } from '../config/species';
+import { speciesGlides, speciesSize } from '../config/species';
 import type { Animal as ZooAnimal } from '../model/types';
 import { freeWanderTarget, HOME_GAP, layoutAnimals, type Box, type Field, type Gap, type Point, type Spot } from './layout';
 
@@ -94,7 +94,7 @@ interface WandererProps {
 
 /**
  * Один зверёк. Раз в несколько секунд выбирает точку рядом с домом, где нет соседей, и идёт туда
- * (CSS transition по transform), переваливаясь; иногда просто разворачивается. Свободной точки нет —
+ * (CSS transition по transform), переваливаясь (змея — плавно покачиваясь); иногда просто разворачивается. Свободной точки нет —
  * стоит на месте. Порядок наложения — по глубине: кто ниже, тот впереди.
  */
 function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onTap }: WandererProps) {
@@ -198,6 +198,7 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
   };
 
   const side = size * scale;
+  const gait = walking ? ` zoo-walk${sick ? ' zoo-walk-slow' : ''}${speciesGlides(animal.species) ? ' zoo-glide' : ''}` : '';
   return (
     <div
       class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}`}
@@ -213,7 +214,7 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
       <div ref={haloRef} class="zoo-halo" />
       <div ref={hopRef} class="zoo-part">
         <div class={right ? 'zoo-part zoo-face zoo-face-right' : 'zoo-part zoo-face'}>
-          <div class={`zoo-part${walking ? (sick ? ' zoo-walk zoo-walk-slow' : ' zoo-walk') : ''}`}>
+          <div class={`zoo-part${gait}`}>
             <Animal species={animal.species} coloring={animal.coloring} sick={sick} pose="stand" />
           </div>
         </div>
