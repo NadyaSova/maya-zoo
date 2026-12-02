@@ -223,7 +223,7 @@ function CoilInside({ look, n, ring }: { look: Look; n: number; ring: Ring }) {
           ))}
         {pattern === 'blotches' &&
           ring.marks.map((x, i) => (
-            <Diamond key={x} x={x + 6} y={cy - ry * (i % 2 ? 0.05 : 0.2)} long={i % 2 ? 16 : 14} short={ry * 0.72} fill={p.mark} />
+            <Diamond key={x} x={x + 6} y={cy - ry * (i % 2 ? 0.05 : 0.2)} long={i % 2 ? 19 : 17} short={ry * 0.66} fill={p.mark} />
           ))}
       </g>
     </>
@@ -288,22 +288,30 @@ function Neck({
             <path d={patternPath} stroke={p.mark} stroke-width={TUBE} stroke-dasharray="10 34" stroke-dashoffset={-4} />
           </g>
         )}
-        {pattern === 'blotches' && spots.map(([x, y, angle]) => <Diamond key={`${x}-${y}`} x={x} y={y} angle={angle} long={13} short={11} fill={p.mark} />)}
+        {pattern === 'blotches' && spots.map(([x, y, angle]) => <Diamond key={`${x}-${y}`} x={x} y={y} angle={angle} long={15} short={10} fill={p.mark} />)}
       </g>
       <HeadFill look={look} head={head} />
     </>
   );
 }
 
-/** Пятно питона — ромб со скруглёнными углами; long — полудлина вдоль тела (по angle), short — поперёк. */
+/** Радиус скругления углов ромба. */
+const DIAMOND_ROUND = 6;
+
+/**
+ * Пятно питона — ромб со скруглёнными углами; long — полудлина вдоль тела (по angle), short — поперёк.
+ * Скругление — толстая обводка того же цвета с круглыми углами, поэтому сам ромб меньше на её половину.
+ */
 function Diamond({ x, y, angle = 0, long, short, fill }: { x: number; y: number; angle?: number; long: number; short: number; fill: string }) {
+  const a = long - DIAMOND_ROUND;
+  const b = short - DIAMOND_ROUND;
   return (
     <polygon
-      points={`${-long},0 0,${-short} ${long},0 0,${short}`}
+      points={`${-a},0 0,${-b} ${a},0 0,${b}`}
       transform={`translate(${x} ${y}) rotate(${angle})`}
       fill={fill}
       stroke={fill}
-      stroke-width={3}
+      stroke-width={DIAMOND_ROUND * 2}
       stroke-linejoin="round"
     />
   );
