@@ -3,10 +3,11 @@
 // (мордочка чуть левее середины). Ушей и лап нет. Глаза — бусинки. Вместо розового носа — две ноздри,
 // рот — широкая улыбка, у здоровой высунут розовый раздвоенный язычок.
 // Кольца — отдельные овалы со своей обводкой: верхнее лежит на нижнем, так кольца и читаются.
-// У стоящей шея — продолжение спирали: тело выходит из правого конца среднего кольца, ложится на него,
+// У стоящей шея — продолжение спирали: тело поднимается из правого конца среднего кольца, ложится на него,
 // заворачивает слева и поднимается в голову (трубка — толстая линия с обводкой, как хвост ласки).
-// Раскраска = палитра + узор: полосы (коралловая) или пятна (питоны), обрезанные по кольцу; на трубке —
-// пунктир вдоль неё.
+// Среднее кольцо, шея и голова — один силуэт с общей обводкой, без разрывов на стыках.
+// Раскраска = палитра + узор: полосы (коралловая) или ромбы (питоны), обрезанные по кольцу; на трубке —
+// полосы пунктиром вдоль неё, ромбы — повёрнутые по трубке.
 // Больной: бледнее, полузакрытые грустные глаза, без румянца, грустный рот, без язычка, капля пота.
 //
 // Точки, по которым сцены ставят змею (нос и середина лежачей, низ стоящей), — в src/art/points.ts.
@@ -27,13 +28,9 @@ interface SnakePalette {
   mark: string;
   /** Кайма полос. */
   markEdge: string;
-  /** Цветная радужка (коричневый питон): на тёмной голове тёмные глаза-бусинки не видны. */
-  iris?: string;
-  /** Брови больной, если на тёмной голове обводки не видно. */
-  detail?: string;
 }
 
-/** Узор раскраски. bands — поперечные полосы с каймой, blotches — круглые пятна, как у питона. */
+/** Узор раскраски. bands — поперечные полосы с каймой, blotches — ромбы, как у питона. */
 type SnakePattern = 'none' | 'bands' | 'blotches';
 
 interface SnakeColoring {
@@ -59,24 +56,14 @@ export const SNAKE_COLORINGS: Record<ColoringId<'snake'>, SnakeColoring> = {
     palette: { ...PINK, body: '#f4876c', belly: '#ffe6cf', eye: '#2b1a12', outline: '#ab4b36', mark: '#3d3540', markEdge: '#ffd965' },
     pattern: 'bands',
   },
-  // Королевский питон: тёмно-коричневый с крупными светлыми пятнами.
+  // Королевский питон: светло-коричневый с крупными светлыми ромбами.
   'python-brown': {
-    palette: {
-      ...PINK,
-      body: '#6e4b34',
-      belly: '#f1dfbf',
-      eye: '#24170f',
-      outline: '#3b2517',
-      mark: '#d8ab6c',
-      markEdge: '#d8ab6c',
-      iris: '#e2b25a',
-      detail: '#f1dfbf',
-    },
+    palette: { ...PINK, body: '#a3744c', belly: '#f6e8cc', eye: '#2b1a12', outline: '#5e3c22', mark: '#ecd09a', markEdge: '#ecd09a' },
     pattern: 'blotches',
   },
-  // Питон-альбинос: кремово-белый с жёлтыми пятнами, глаза розово-красные.
+  // Жёлтый питон: кремово-белый с жёлтыми ромбами.
   'python-yellow': {
-    palette: { ...PINK, body: '#fffaf0', belly: '#ffffff', eye: '#b8475c', outline: '#c9ad80', mark: '#f8cf55', markEdge: '#f8cf55' },
+    palette: { ...PINK, body: '#fffaf0', belly: '#ffffff', eye: '#2b1a12', outline: '#c9ad80', mark: '#f8cf55', markEdge: '#f8cf55' },
     pattern: 'blotches',
   },
 };
@@ -93,8 +80,6 @@ function sickPalette(p: SnakePalette): SnakePalette {
     tongue: paler(p.tongue),
     mark: paler(p.mark),
     markEdge: paler(p.markEdge),
-    iris: p.iris,
-    detail: p.detail && paler(p.detail),
   };
 }
 
@@ -150,11 +135,18 @@ function Stand(look: Look) {
       <Shadow cx={100} cy={189} rx={70} />
       <TailTip p={p} d="M150 170 C168 168 184 175 192 186 C176 188 162 187 150 185 Z" />
       <Coil look={look} n={0} ring={{ cx: 100, cy: 167, rx: 66, ry: 19, marks: [56, 100, 144] }} />
-      <Coil look={look} n={1} ring={{ cx: 102, cy: 146, rx: 55, ry: 17, marks: [62, 102] }} />
       <Neck
         look={look}
-        tube="M146 152 C148 132 130 126 108 127 C86 128 62 134 56 118 C50 104 62 94 82 92"
-        pattern="M146 152 C148 132 130 126 108 127 C86 128 62 134 56 118 C52 108 56 102 62 99"
+        n={1}
+        ring={{ cx: 102, cy: 146, rx: 55, ry: 17, marks: [62, 102] }}
+        tube="M143 178 L143 150 C143 130 132 125 110 125 C88 125 62 134 56 118 C50 104 66 90 96 84"
+        pattern="M143 150 C143 130 132 125 110 125 C88 125 62 134 56 118 C52 108 56 102 62 99"
+        spots={[
+          [141, 139, -109],
+          [113, 125, 180],
+          [79, 127, 177],
+          [54, 111, -93],
+        ]}
         head={head}
       />
       <Face p={p} sick={sick} place={{ x: 94, y: 78, scale: 1 }} eyes={sick ? 'sick' : 'open'} />
@@ -198,15 +190,27 @@ function Held(look: Look) {
  * n — номер кольца в позе: из него и clipId складывается id обрезки.
  */
 function Coil({ look, n, ring }: { look: Look; n: number; ring: Ring }) {
+  const { p } = look;
+  const { cx, cy, rx, ry } = ring;
+  return (
+    <>
+      <Outlined fill={p.body} stroke={p.outline} draw={() => <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />} />
+      <CoilInside look={look} n={n} ring={ring} />
+    </>
+  );
+}
+
+/** Брюшко и узор кольца, обрезанные по кольцу. Обрезка — `${clipId}-${n}`, ею пользуется и шея. */
+function CoilInside({ look, n, ring }: { look: Look; n: number; ring: Ring }) {
   const { p, pattern, clipId } = look;
   const { cx, cy, rx, ry } = ring;
   const id = `${clipId}-${n}`;
-  const shape = () => <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />;
   return (
     <>
-      <Outlined fill={p.body} stroke={p.outline} draw={shape} />
       <defs>
-        <clipPath id={id}>{shape()}</clipPath>
+        <clipPath id={id}>
+          <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />
+        </clipPath>
       </defs>
       <g clip-path={`url(#${id})`}>
         <ellipse cx={cx} cy={cy + ry * 0.95} rx={rx * 0.92} ry={ry * 0.5} fill={p.belly} />
@@ -219,7 +223,7 @@ function Coil({ look, n, ring }: { look: Look; n: number; ring: Ring }) {
           ))}
         {pattern === 'blotches' &&
           ring.marks.map((x, i) => (
-            <ellipse key={x} cx={x + 6} cy={cy - ry * (i % 2 ? 0.05 : 0.2)} rx={i % 2 ? 13 : 11} ry={ry * 0.62} fill={p.mark} />
+            <Diamond key={x} x={x + 6} y={cy - ry * (i % 2 ? 0.05 : 0.2)} long={i % 2 ? 16 : 14} short={ry * 0.72} fill={p.mark} />
           ))}
       </g>
     </>
@@ -227,30 +231,81 @@ function Coil({ look, n, ring }: { look: Look; n: number; ring: Ring }) {
 }
 
 /**
- * Шея-трубка с головой: общая обводка, без шва там, где трубка входит в голову. Узор трубки — пунктир
- * вдоль patternPath (он кончается до головы); голова рисуется ещё раз поверх, чтобы узор не лез на неё.
+ * Кольцо, из которого растёт шея, шея-трубка и голова — один силуэт с общей обводкой, без швов на стыках.
+ * Трубка начинается под кольцом и поднимается из его правого конца: ниже середины кольца она обрезана по
+ * кольцу, поэтому правый край кольца плавно переходит в край шеи. Там, где трубка лежит на кольце, её края
+ * обведены (обводка трубки, обрезанная по кольцу): левый край поднимающейся части упирается в нижнюю
+ * обводку кольца, нижний край лежащей части — в левую. Конец трубки спрятан в голове.
+ * Узор трубки: полосы — пунктир вдоль patternPath (он кончается до головы), пятна — ромбы в точках spots
+ * (x, y, угол трубки в этом месте). Голова рисуется ещё раз поверх, чтобы узор не лез на неё.
  */
-function Neck({ look, tube, pattern: patternPath, head }: { look: Look; tube: string; pattern: string; head: HeadPlace }) {
-  const { p, pattern } = look;
-  const headShape = () => <ellipse cx={head.cx} cy={head.cy} rx={head.rx} ry={head.ry} />;
+function Neck({
+  look,
+  n,
+  ring,
+  tube,
+  pattern: patternPath,
+  spots,
+  head,
+}: {
+  look: Look;
+  n: number;
+  ring: Ring;
+  tube: string;
+  pattern: string;
+  spots: readonly (readonly [number, number, number])[];
+  head: HeadPlace;
+}) {
+  const { p, pattern, clipId } = look;
+  const { cx, cy, rx, ry } = ring;
+  // Трубка видна выше середины кольца и внутри кольца: с обводкой кольца (outline) или без неё (fill).
+  const outlineId = `${clipId}-neck-outline`;
+  const fillId = `${clipId}-neck-fill`;
+  const upper = () => <rect x={0} y={0} width={200} height={cy} />;
   return (
     <>
-      <path d={tube} fill="none" stroke={p.outline} stroke-width={TUBE + TUBE_LINE * 2} />
-      <g fill={p.outline} stroke={p.outline} stroke-width={6}>
-        {headShape()}
+      <defs>
+        <clipPath id={outlineId}>
+          {upper()}
+          <ellipse cx={cx} cy={cy} rx={rx + 3} ry={ry + 3} />
+        </clipPath>
+        <clipPath id={fillId}>
+          {upper()}
+          <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />
+        </clipPath>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={p.outline} stroke={p.outline} stroke-width={6} />
+      <path d={tube} fill="none" stroke={p.outline} stroke-width={TUBE + TUBE_LINE * 2} clip-path={`url(#${outlineId})`} />
+      <ellipse cx={head.cx} cy={head.cy} rx={head.rx} ry={head.ry} fill={p.outline} stroke={p.outline} stroke-width={6} />
+      <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={p.body} />
+      <CoilInside look={look} n={n} ring={ring} />
+      <path d={tube} fill="none" stroke={p.outline} stroke-width={TUBE + TUBE_LINE * 2} clip-path={`url(#${clipId}-${n})`} />
+      <g clip-path={`url(#${fillId})`}>
+        <path d={tube} fill="none" stroke={p.body} stroke-width={TUBE} />
+        {pattern === 'bands' && (
+          <g fill="none">
+            <path d={patternPath} stroke={p.markEdge} stroke-width={TUBE} stroke-dasharray="18 26" />
+            <path d={patternPath} stroke={p.mark} stroke-width={TUBE} stroke-dasharray="10 34" stroke-dashoffset={-4} />
+          </g>
+        )}
+        {pattern === 'blotches' && spots.map(([x, y, angle]) => <Diamond key={`${x}-${y}`} x={x} y={y} angle={angle} long={13} short={11} fill={p.mark} />)}
       </g>
-      <path d={tube} fill="none" stroke={p.body} stroke-width={TUBE} />
-      {pattern === 'bands' && (
-        <g fill="none">
-          <path d={patternPath} stroke={p.markEdge} stroke-width={TUBE} stroke-dasharray="18 26" />
-          <path d={patternPath} stroke={p.mark} stroke-width={TUBE} stroke-dasharray="10 34" stroke-dashoffset={-4} />
-        </g>
-      )}
-      {pattern === 'blotches' && (
-        <path d={patternPath} fill="none" stroke={p.mark} stroke-width={17} stroke-dasharray="6 28" stroke-dashoffset={-8} stroke-linecap="round" />
-      )}
       <HeadFill look={look} head={head} />
     </>
+  );
+}
+
+/** Пятно питона — ромб со скруглёнными углами; long — полудлина вдоль тела (по angle), short — поперёк. */
+function Diamond({ x, y, angle = 0, long, short, fill }: { x: number; y: number; angle?: number; long: number; short: number; fill: string }) {
+  return (
+    <polygon
+      points={`${-long},0 0,${-short} ${long},0 0,${short}`}
+      transform={`translate(${x} ${y}) rotate(${angle})`}
+      fill={fill}
+      stroke={fill}
+      stroke-width={3}
+      stroke-linejoin="round"
+    />
   );
 }
 
@@ -286,11 +341,10 @@ interface FaceProps {
 }
 
 /**
- * Мордочка. Координаты внутри — от носа (0, 0). Слои снизу вверх: светлая мордочка, щёчки, глаза (бусинки,
- * у коричневого питона — с радужкой), ноздри, рот-улыбка, язычок.
+ * Мордочка. Координаты внутри — от носа (0, 0). Слои снизу вверх: светлая мордочка, щёчки, глаза-бусинки,
+ * ноздри, рот-улыбка, язычок.
  */
 function Face({ p, sick, place, eyes, drop = [38, -30] }: FaceProps) {
-  const line = p.detail ?? p.outline;
   return (
     <g transform={`translate(${place.x} ${place.y}) scale(${place.scale})`}>
       <ellipse cx={0} cy={5} rx={19} ry={10} fill={p.belly} />
@@ -301,8 +355,8 @@ function Face({ p, sick, place, eyes, drop = [38, -30] }: FaceProps) {
           <ellipse cx={30} cy={6} rx={8.5} ry={5.5} fill={p.cheek} opacity={0.55} />
         </>
       )}
-      <Eye x={-19} r={7} kind={eyes} color={p.eye} line={line} iris={p.iris} />
-      <Eye x={19} r={7} kind={eyes} color={p.eye} line={line} iris={p.iris} />
+      <Eye x={-19} r={7} kind={eyes} color={p.eye} line={p.outline} />
+      <Eye x={19} r={7} kind={eyes} color={p.eye} line={p.outline} />
       <circle cx={-4.5} cy={-1} r={1.8} fill={p.outline} />
       <circle cx={4.5} cy={-1} r={1.8} fill={p.outline} />
       {sick ? (
