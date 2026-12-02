@@ -1,5 +1,5 @@
 // Сцены с Майей (SPEC.md, «Сцены с Майей»): поп-ап поверх экрана на затемнённом фоне, 5–7 секунд.
-// <Scene type animal onDone />: в конце вызывает onDone. Нажатие — сразу последний кадр и закрытие.
+// <Scene type animal onDone onCue />: в конце вызывает onDone. Нажатие — сразу последний кадр и закрытие.
 //
 // Что где в каждый момент, решает src/ui/sceneTimeline.ts (чистая функция от времени). Здесь — только
 // рисунок кадра (<SceneStage>) и часы: requestAnimationFrame двигает время, Preact перерисовывает кадр.
@@ -9,7 +9,7 @@ import { AnimalArt } from '../art/Animal';
 import { Maya } from '../art/maya';
 import { Medkit, Pill } from '../art/medkit';
 import { findColoring, type SpeciesId } from '../config/species';
-import { ANIMAL_SCALE, GROUND, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
+import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 export type { SceneType } from './sceneTimeline';
 
@@ -23,6 +23,8 @@ interface SceneProps {
   /** Зверёк сцены: новый (adopt) или больной (heal). Для medicine не нужен. */
   animal?: SceneAnimal | null;
   onDone: () => void;
+  /** Главный момент сцены (SCENE_CUE) — для звука. Один раз; при промотке — сразу. */
+  onCue?: () => void;
   /** Замедление для демо-страницы: 1 — как в приложении, 4 — вчетверо медленнее. */
   slow?: number;
 }
@@ -30,12 +32,21 @@ interface SceneProps {
 /** Сколько показывать последний кадр после нажатия, прежде чем закрыть, мс. */
 const SKIP_CLOSE_MS = 250;
 
-export function Scene({ type, animal = null, onDone, slow = 1 }: SceneProps) {
+export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: SceneProps) {
   const duration = SCENE_DURATION[type];
   const [t, setT] = useState(0);
   const done = useRef(false);
+  const cued = useRef(false);
   const doneCb = useRef(onDone);
   doneCb.current = onDone;
+  const cueCb = useRef(onCue);
+  cueCb.current = onCue;
+
+  const cue = () => {
+    if (cued.current) return;
+    cued.current = true;
+    cueCb.current?.();
+  };
 
   const finish = () => {
     if (done.current) return;
@@ -50,6 +61,7 @@ export function Scene({ type, animal = null, onDone, slow = 1 }: SceneProps) {
       start ??= now;
       const elapsed = (now - start) / slow;
       setT(elapsed);
+      if (elapsed >= SCENE_CUE[type]) cue();
       if (elapsed >= duration) finish();
       else frame = requestAnimationFrame(tick);
     };
@@ -60,6 +72,7 @@ export function Scene({ type, animal = null, onDone, slow = 1 }: SceneProps) {
   const skip = () => {
     if (done.current) return;
     setT(duration);
+    cue();
     setTimeout(finish, SKIP_CLOSE_MS);
   };
 

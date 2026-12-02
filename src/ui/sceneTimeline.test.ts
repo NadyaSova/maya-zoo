@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HIP_Y, HOLD_SPOT, RIGS, bodyDrop, frontHand, mixRig, type MayaRig } from '../art/mayaRig';
-import { ANIMAL_SCALE, GROUND, SCENE_DURATION, SCENE_TYPES, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
+import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, SCENE_TYPES, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 /** Все кадры сцены через каждые step мс, включая последний. */
 function frames(type: SceneType, step = 10, rare = false): { t: number; f: SceneFrame }[] {
@@ -31,6 +31,20 @@ describe('сцены: общее', () => {
   it.each(SCENE_TYPES)('%s длится 5–7 секунд (SPEC.md)', (type) => {
     expect(SCENE_DURATION[type]).toBeGreaterThanOrEqual(5000);
     expect(SCENE_DURATION[type]).toBeLessThanOrEqual(7000);
+  });
+
+  it.each(SCENE_TYPES)('%s: звук события звучит посреди сцены, а не в самом конце', (type) => {
+    expect(SCENE_CUE[type]).toBeGreaterThan(SCENE_DURATION[type] / 3);
+    expect(SCENE_CUE[type]).toBeLessThan(SCENE_DURATION[type] - 500);
+  });
+
+  it('звук совпадает с событием: зверёк у груди, «+1» у аптечки, зверёк встал', () => {
+    expect(sceneFrame('adopt', SCENE_CUE.adopt).hearts).not.toBeNull();
+    expect(sceneFrame('adopt', SCENE_CUE.adopt - 20).hearts).toBeNull();
+    expect(sceneFrame('medicine', SCENE_CUE.medicine).plusOne).not.toBeNull();
+    expect(sceneFrame('medicine', SCENE_CUE.medicine - 20).plusOne).toBeNull();
+    expect(sceneFrame('heal', SCENE_CUE.heal).animal?.pose).toBe('stand');
+    expect(sceneFrame('heal', SCENE_CUE.heal - 20).animal?.pose).toBe('lie');
   });
 
   it.each(SCENE_TYPES)('%s: время до начала — первый кадр, после конца — последний (нажатие проматывает к нему)', (type) => {

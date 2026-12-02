@@ -27,6 +27,16 @@ export const SCENE_DURATION: Record<SceneType, number> = {
   heal: BASE_DURATION.heal * PACE,
 };
 
+/**
+ * Главный момент сцены, мс: тут звучит звук события. «Новый друг» — зверёк у груди Майи,
+ * «Лекарство» — таблетка долетела до значка аптечки, «Лечение» — зверёк встаёт здоровым.
+ */
+export const SCENE_CUE: Record<SceneType, number> = {
+  adopt: 2800 * PACE,
+  medicine: 3900 * PACE,
+  heal: 3100 * PACE,
+};
+
 export const STAGE = { width: 640, height: 400 };
 export const GROUND = 352;
 export const ANIMAL_SCALE = 0.5;
@@ -135,7 +145,9 @@ function medicine(t: number): SceneFrame {
 
   const FLY = 3450;
   const pillInHand = t >= 2500 && t < FLY;
-  const badge = { x: STAGE.width - 56, y: 50 };
+  // Значок — под кнопкой аптечки на главном экране (левый верхний угол панели заданий):
+  // на планшете 1280×800 её середина приходится на x ≈ 564 сцены, чуть выше верхнего края поп-апа.
+  const badge = { x: STAGE.width - 76, y: 50 };
   let flyingPill: SceneFrame['flyingPill'] = null;
   if (t >= FLY) {
     const from = handOnStage(stopX, RIGS.give);

@@ -21,8 +21,32 @@ export function unlockAudio(): void {
   if (c?.state === 'suspended') void c.resume().catch(() => {});
 }
 
-/** Ноты мелодии окончания таймера: частота, Гц; начало и длительность, с. Звонкое «до-ми-соль-до» два раза. */
-const FINISH: readonly [number, number, number][] = [
+/** Нота: частота, Гц; начало и длительность, с. */
+type Note = readonly [number, number, number];
+
+/** Сыграть ноты. Громкость — пик каждой ноты (0..1). */
+function playNotes(notes: readonly Note[], type: OscillatorType, volume: number): void {
+  const c = audio();
+  if (!c) return;
+  void c.resume().catch(() => {});
+  const t0 = c.currentTime + 0.05;
+  for (const [freq, start, dur] of notes) {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    const t = t0 + start;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(c.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  }
+}
+
+/** Мелодия окончания таймера: звонкое «до-ми-соль-до» два раза. */
+const FINISH: readonly Note[] = [
   [523.25, 0, 0.18],
   [659.25, 0.18, 0.18],
   [783.99, 0.36, 0.18],
@@ -35,21 +59,42 @@ const FINISH: readonly [number, number, number][] = [
 
 /** Короткая мелодия: таймер закончился. */
 export function playFinishMelody(): void {
-  const c = audio();
-  if (!c) return;
-  void c.resume().catch(() => {});
-  const t0 = c.currentTime + 0.05;
-  for (const [freq, start, dur] of FINISH) {
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = 'triangle';
-    osc.frequency.value = freq;
-    const t = t0 + start;
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.45, t + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(c.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
-  }
+  playNotes(FINISH, 'triangle', 0.45);
+}
+
+/** Новый зверёк: весёлое «соль-до-ми-соль» вверх, последняя нота подольше. */
+const ADOPT: readonly Note[] = [
+  [392.0, 0, 0.12],
+  [523.25, 0.11, 0.12],
+  [659.25, 0.22, 0.12],
+  [783.99, 0.33, 0.4],
+];
+
+/** Лекарство в аптечку: два коротких высоких «дзинь». */
+const MEDICINE: readonly Note[] = [
+  [1318.5, 0, 0.16],
+  [1760.0, 0.14, 0.32],
+];
+
+/** Выздоровление: быстрая искристая лесенка вверх и аккорд. */
+const HEAL: readonly Note[] = [
+  [783.99, 0, 0.1],
+  [987.77, 0.07, 0.1],
+  [1174.66, 0.14, 0.1],
+  [1567.98, 0.21, 0.12],
+  [1046.5, 0.32, 0.55],
+  [1318.5, 0.32, 0.55],
+  [1567.98, 0.32, 0.55],
+];
+
+export function playAdoptSound(): void {
+  playNotes(ADOPT, 'triangle', 0.4);
+}
+
+export function playMedicineSound(): void {
+  playNotes(MEDICINE, 'sine', 0.4);
+}
+
+export function playHealSound(): void {
+  playNotes(HEAL, 'sine', 0.3);
 }

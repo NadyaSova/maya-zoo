@@ -35,14 +35,14 @@ function frozen<T>(x: T): T {
 }
 
 describe('запуск и отмена таймера', () => {
-  it('душ — 5 минут, посуда — 2 минуты; награды пока нет', () => {
+  it('душ — 5 минут, посуда — 1 минута; награды пока нет', () => {
     const now = at(2026, 12, 1, 19);
     const s = frozen(zoo(3));
     const shower = startTimer(s, 'shower', now);
     expect(shower.activeTimer).toEqual({ taskId: 'shower', startedAt: now, durationSec: 300 });
     expect(shower.completions).toHaveLength(0);
     expect(shower.animals).toHaveLength(3);
-    expect(startTimer(s, 'dishes', now).activeTimer?.durationSec).toBe(120);
+    expect(startTimer(s, 'dishes', now).activeTimer?.durationSec).toBe(60);
   });
 
   it('у домашки таймера нет', () => {
@@ -82,7 +82,7 @@ describe('оставшееся время', () => {
 
   it('часы назад не делают время больше длительности', () => {
     const s = startTimer(zoo(0), 'dishes', FIRST);
-    expect(remainingMs(s, FIRST - 5 * MIN)).toBe(2 * MIN);
+    expect(remainingMs(s, FIRST - 5 * MIN)).toBe(1 * MIN);
   });
 
   it('минуты:секунды, секунды вверх', () => {

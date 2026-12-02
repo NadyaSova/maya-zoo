@@ -1,24 +1,49 @@
-// Главный экран: вольер, кнопки заданий, таймер, награда; шестерёнка — шаг 7.
+// Главный экран: вольер, кнопки заданий, аптечка, таймер, сцены награды и лечения; шестерёнка — шаг 7.
 // Здесь живёт состояние зоопарка: загрузка, проверка пропущенных дней и закончившегося таймера,
 // сохранение после каждого изменения.
+//
+// Награда и лечение сохраняются ДО сцены: закрыть приложение посреди анимации — ничего не потерять.
+// Сцена только показывает уже случившееся. Пока идёт «Новый друг», новый зверёк в вольере скрыт;
+// пока идёт «Лекарство», аптечка показывает на одно лекарство меньше.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { findTask, type TaskId } from './config/tasks';
-import { completeTask, RuleError, timerEndsAt } from './logic/rules';
+import { completeTask, healAnimal, RuleError, timerEndsAt } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
-import type { Reward, ZooState } from './model/types';
+import type { Animal, Reward, ZooState } from './model/types';
 import { installConsoleApi } from './storage/console';
 import { openZooDb, type ZooDb } from './storage/db';
 import { loadState, saveState } from './storage/repo';
 import { Enclosure } from './ui/Enclosure';
-import { RewardDialog, type ShownReward } from './ui/RewardDialog';
-import { playFinishMelody, unlockAudio } from './ui/sound';
+import { MedkitButton } from './ui/MedkitButton';
+import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
+import { playAdoptSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { useWakeLock } from './ui/wakeLock';
 
 /** Как часто проверять, не наступил ли новый день, пока приложение открыто. */
 const CHECK_EVERY_MS = 60_000;
+
+/**
+ * Сколько после закрытия сцены не принимать нажатия на кнопки и зверьков, мс. Палец, которым
+ * проматывали сцену, ещё может быть на экране: его отпускание не должно нажать то, что под сценой.
+ */
+const AFTER_SCENE_MS = 450;
+
+/** Сцена в очереди. animalId — новый зверёк (adopt): он скрыт в вольере, пока сцена не кончится. */
+interface QueuedScene {
+  key: number;
+  type: SceneType;
+  animal: SceneAnimal | null;
+  animalId: string | null;
+}
+
+const SCENE_SOUND: Record<SceneType, () => void> = {
+  adopt: playAdoptSound,
+  medicine: playMedicineSound,
+  heal: playHealSound,
+};
 
 type Load = { kind: 'loading' } | { kind: 'ready'; db: ZooDb; state: ZooState } | { kind: 'error'; message: string };
 
@@ -54,7 +79,11 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Время для кнопок заданий: с 04:00 «сделано» снова становится «можно». Обновляется при каждой проверке. */
   const [now, setNow] = useState(Date.now());
-  const [shown, setShown] = useState<ShownReward | null>(null);
+  /** Сцены по очереди: обычно одна, но награда может прийти, пока показывается другая. */
+  const [scenes, setScenes] = useState<QueuedScene[]>([]);
+  const sceneKey = useRef(0);
+  const sceneClosedAt = useRef(0);
+  const [healMode, setHealMode] = useState(false);
 
   /** Новое состояние: на экран и в базу. То же самое состояние не сохраняется повторно. */
   function commit(next: ZooState): Promise<void> {
@@ -73,10 +102,35 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     return saved;
   }
 
-  /** Награда уже сохранена (commit вызван раньше), окно только показывает её. Шаг 6 заменит окно сценами. */
+  function playScene(type: SceneType, animal: Animal | null, hideAnimal: boolean) {
+    const item: QueuedScene = {
+      key: ++sceneKey.current,
+      type,
+      animal: animal ? { species: animal.species, coloring: animal.coloring } : null,
+      animalId: hideAnimal && animal ? animal.id : null,
+    };
+    setHealMode(false);
+    setScenes((q) => [...q, item]);
+  }
+
+  function onSceneDone() {
+    sceneClosedAt.current = performance.now();
+    setScenes((q) => q.slice(1));
+  }
+
+  /** Только что закрылась сцена: нажатие — скорее всего тот же палец, которым её проматывали. */
+  function justClosed(): boolean {
+    return performance.now() - sceneClosedAt.current < AFTER_SCENE_MS;
+  }
+
+  /** Награда уже сохранена (commit вызван раньше), сцена только показывает её. */
   function showReward(reward: Reward, after: ZooState) {
-    const animal = reward.kind === 'animal' ? (after.animals.find((a) => a.id === reward.animalId) ?? null) : null;
-    setShown({ reward, animal });
+    if (reward.kind === 'medicine') {
+      playScene('medicine', null, false);
+      return;
+    }
+    const animal = after.animals.find((a) => a.id === reward.animalId);
+    if (animal) playScene('adopt', animal, true);
   }
 
   /**
@@ -97,11 +151,12 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
   /** Нажатие на кнопку задания: с таймером — запустить таймер, без таймера — сразу награда. */
   function onTask(taskId: TaskId) {
     const task = findTask(taskId);
-    if (!task) return;
+    if (!task || justClosed()) return;
+    setHealMode(false);
+    unlockAudio(); // звук разрешается только по нажатию — тогда мелодия в конце таймера и звуки сцен сыграют
     const t = Date.now();
     try {
       if (task.timerSec !== null) {
-        unlockAudio(); // звук разрешается только по нажатию — тогда мелодия в конце сыграет
         void commit(startTimer(stateRef.current, taskId, t));
       } else {
         const { state: next, reward } = completeTask(stateRef.current, taskId, t, Math.random);
@@ -117,6 +172,42 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
 
   function onCancelTimer() {
     void commit(cancelTimer(stateRef.current));
+  }
+
+  /** Аптечка: включить или выключить режим лечения. MedkitButton не зовёт сюда, если лечить нечем или некого. */
+  function onMedkit() {
+    if (justClosed()) return;
+    unlockAudio();
+    setHealMode((on) => !on);
+  }
+
+  /** Нажатие на зверька. В режиме лечения больной лечится, нажатие на здорового — выход из режима. */
+  function onAnimalTap(animal: Animal) {
+    if (!healMode || justClosed()) return;
+    const s = stateRef.current;
+    // Зверёк из вольера мог устареть: берём его из текущего состояния.
+    const current = s.animals.find((a) => a.id === animal.id);
+    if (!current?.sick || s.medicines <= 0) {
+      setHealMode(false);
+      return;
+    }
+    try {
+      void commit(healAnimal(s, current.id, Date.now()));
+    } catch (e) {
+      setHealMode(false);
+      if (e instanceof RuleError) console.warn(e.message);
+      else throw e;
+      return;
+    }
+    playScene('heal', current, false);
+  }
+
+  /** В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. */
+  function onScreenPointerDown(e: PointerEvent) {
+    if (!healMode) return;
+    const target = e.target as Element | null;
+    if (target?.closest('.zoo-animal, .medkit-btn')) return;
+    setHealMode(false);
   }
 
   useEffect(() => {
@@ -145,18 +236,33 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
 
   useWakeLock(timer !== null);
 
-  return (
-    <main class="screen">
-      <Enclosure animals={state.animals} />
+  const hiddenIds = new Set(scenes.flatMap((s) => (s.animalId ? [s.animalId] : [])));
+  // Лекарство «долетает» до аптечки в конце сцены: до этого счётчик показывает на одно меньше.
+  const shownMedicines = Math.max(0, state.medicines - scenes.filter((s) => s.type === 'medicine').length);
+  const sickCount = state.animals.filter((a) => a.sick).length;
+  const scene = scenes[0];
 
-      <TasksPanel state={state} now={now} onTask={onTask} />
+  // Лечить больше некого или нечем (например, состояние заменили из консоли) — выйти из режима лечения.
+  useEffect(() => {
+    if (healMode && (sickCount === 0 || state.medicines === 0)) setHealMode(false);
+  }, [healMode, sickCount, state.medicines]);
+
+  return (
+    <main class={healMode ? 'screen healing' : 'screen'} onPointerDown={onScreenPointerDown}>
+      <Enclosure animals={state.animals} onAnimalTap={onAnimalTap} healMode={healMode} hiddenIds={hiddenIds} />
+
+      <TasksPanel state={state} now={now} onTask={onTask}>
+        <MedkitButton count={shownMedicines} sick={sickCount} active={healMode} onPress={onMedkit} />
+      </TasksPanel>
 
       <button class="settings-btn" type="button" aria-label="Настройки">
         ⚙️
       </button>
 
       {timer && <TimerScreen state={state} onCancel={onCancelTimer} />}
-      {shown && <RewardDialog shown={shown} onClose={() => setShown(null)} />}
+      {scene && (
+        <Scene key={scene.key} type={scene.type} animal={scene.animal} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
+      )}
 
       {saveError && <p class="save-error">Не получилось сохранить: {saveError}</p>}
     </main>

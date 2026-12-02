@@ -22,9 +22,18 @@ export interface EnclosureProps {
   animals: readonly ZooAnimal[];
   /** Нажатие на зверька. Здоровый ещё и подпрыгивает сам. */
   onAnimalTap?: (animal: ZooAnimal) => void;
+  /** Режим лечения: больные подсвечены и пульсируют, нажимаются целиком; остальное приглушено. */
+  healMode?: boolean;
+  /**
+   * Зверьки, которых пока не видно: новый зверёк, пока идёт сцена «Новый друг». Место в раскладке
+   * у них уже есть; когда зверёк перестаёт быть скрытым, он появляется со свечением.
+   */
+  hiddenIds?: ReadonlySet<string>;
 }
 
-export function Enclosure({ animals, onAnimalTap }: EnclosureProps) {
+const NONE: ReadonlySet<string> = new Set();
+
+export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = NONE }: EnclosureProps) {
   const ref = useRef<HTMLElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   /** Где стоит или куда идёт каждый зверёк: по этим точкам соседи выбирают, куда пойти. */
@@ -44,13 +53,14 @@ export function Enclosure({ animals, onAnimalTap }: EnclosureProps) {
   const layout = useMemo(() => (box ? layoutAnimals(animals, box) : null), [placesKey, box]);
 
   return (
-    <section ref={ref} class="enclosure" aria-label="Вольер">
+    <section ref={ref} class={healMode ? 'enclosure heal-mode' : 'enclosure'} aria-label="Вольер">
       <Lawn />
       {layout &&
         animals.map((a, i) => (
           <Wanderer
             key={a.id}
             animal={a}
+            hidden={hiddenIds.has(a.id)}
             home={layout.homes[i]!}
             size={layout.size}
             radius={layout.radius}
@@ -65,6 +75,7 @@ export function Enclosure({ animals, onAnimalTap }: EnclosureProps) {
 
 interface WandererProps {
   animal: ZooAnimal;
+  hidden: boolean;
   home: Point;
   size: number;
   radius: number;
@@ -78,7 +89,7 @@ interface WandererProps {
  * (CSS transition по transform), переваливаясь; иногда просто разворачивается. Свободной точки нет —
  * стоит на месте. Порядок наложения — по глубине: кто ниже, тот впереди.
  */
-function Wanderer({ animal, home, size, radius, field, spots, onTap }: WandererProps) {
+function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: WandererProps) {
   const { sick } = animal;
   const [pos, setPos] = useState<Point>(home);
   const [duration, setDuration] = useState(0);
@@ -88,6 +99,8 @@ function Wanderer({ animal, home, size, radius, field, spots, onTap }: WandererP
   const posRef = useRef(home);
   const walkEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hopRef = useRef<HTMLDivElement>(null);
+  const haloRef = useRef<HTMLDivElement>(null);
+  const wasHidden = useRef(hidden);
 
   useEffect(() => {
     spots.set(animal.id, posRef.current);
@@ -96,6 +109,30 @@ function Wanderer({ animal, home, size, radius, field, spots, onTap }: WandererP
       spots.delete(animal.id);
     };
   }, []);
+
+  // Был скрыт (шла сцена «Новый друг») и появился — вырастает из сияния.
+  useEffect(() => {
+    if (wasHidden.current && !hidden) {
+      haloRef.current?.animate(
+        [
+          { opacity: 0, transform: 'scale(0.4)' },
+          { opacity: 1, transform: 'scale(1.25)', offset: 0.3 },
+          { opacity: 0, transform: 'scale(1.6)' },
+        ],
+        { duration: 1500, easing: 'ease-out' },
+      );
+      hopRef.current?.animate(
+        [
+          { opacity: 0, transform: 'scale(0.3)' },
+          { opacity: 1, transform: 'scale(1.15)', offset: 0.45 },
+          { transform: 'scale(0.95)', offset: 0.75 },
+          { transform: 'scale(1)' },
+        ],
+        { duration: 650, easing: 'ease-out' },
+      );
+    }
+    wasHidden.current = hidden;
+  }, [hidden]);
 
   useEffect(() => {
     const slow = sick ? SICK_SLOW : 1;
@@ -154,7 +191,7 @@ function Wanderer({ animal, home, size, radius, field, spots, onTap }: WandererP
 
   return (
     <div
-      class="zoo-animal"
+      class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}`}
       style={{
         width: `${size}px`,
         height: `${size}px`,
@@ -164,6 +201,7 @@ function Wanderer({ animal, home, size, radius, field, spots, onTap }: WandererP
       }}
       onPointerDown={tap}
     >
+      <div ref={haloRef} class="zoo-halo" />
       <div ref={hopRef} class="zoo-part">
         <div class={right ? 'zoo-part zoo-face zoo-face-right' : 'zoo-part zoo-face'}>
           <div class={`zoo-part${walking ? (sick ? ' zoo-walk zoo-walk-slow' : ' zoo-walk') : ''}`}>

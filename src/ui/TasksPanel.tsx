@@ -1,6 +1,7 @@
 // Кнопки заданий на главном экране. Строятся из src/config/tasks.ts.
 // Состояния: можно нажать / сделано сегодня (галочка, приглушено) / идёт таймер / занято другим таймером.
 
+import type { ComponentChildren } from 'preact';
 import { TASKS, type TaskId } from '../config/tasks';
 import { taskStatus } from '../logic/timer';
 import type { ZooState } from '../model/types';
@@ -9,11 +10,14 @@ interface Props {
   state: ZooState;
   now: number;
   onTask: (taskId: TaskId) => void;
+  /** Что стоит в левом верхнем углу панели, над кнопками (аптечка). */
+  children?: ComponentChildren;
 }
 
-export function TasksPanel({ state, now, onTask }: Props) {
+export function TasksPanel({ state, now, onTask, children }: Props) {
   return (
     <aside class="panel" aria-label="Задания">
+      {children}
       {TASKS.map((task) => {
         const status = taskStatus(state, task.id, now);
         return (
