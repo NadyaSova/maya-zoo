@@ -1,15 +1,20 @@
 // <Animal species coloring sick pose /> → SVG 200×200. Выбирает рисунок вида по species.
-// Новый вид: рисунок в src/art/<вид>.tsx и строка в ART. Без строки сборка не пройдёт (Record по всем видам).
+// Новый вид: рисунок в src/art/<вид>.tsx, строка в ART и точки для сцен в src/art/points.ts.
+// Без строки сборка не пройдёт (Record по всем видам).
+// Размер вида (src/config/species.ts, size) здесь не учитывается: рисунок всегда 200×200, крупнее его
+// делают вольер и сцены.
 
 import type { FunctionComponent } from 'preact';
 import { findColoring, findSpecies, type SpeciesId } from '../config/species';
 import type { ArtProps, Pose } from './common';
+import { Cat } from './cat';
 import { Hamster } from './hamster';
 
 export type { Pose } from './common';
 
 const ART: Record<SpeciesId, FunctionComponent<ArtProps>> = {
   hamster: Hamster,
+  cat: Cat,
 };
 
 export interface AnimalProps {

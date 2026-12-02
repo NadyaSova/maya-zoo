@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findSpecies } from '../config/species';
+import { findSpecies, SPECIES } from '../config/species';
 import type { TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
 import type { Animal, Completion, ZooState } from '../model/types';
@@ -217,7 +217,8 @@ describe('награда', () => {
     expect(state.medicines).toBe(0);
     const a = state.animals[0]!;
     expect(r).toEqual({ kind: 'animal', animalId: a.id });
-    expect(a).toMatchObject({ species: 'hamster', createdAt: today, sick: false, sickSince: null });
+    expect(a).toMatchObject({ createdAt: today, sick: false, sickSince: null });
+    expect(findSpecies(a.species)).toBeDefined();
     expect(findSpecies(a.species)!.colorings.map((c) => c.id)).toContain(a.coloring);
     expect(a.x).toBeGreaterThanOrEqual(0);
     expect(a.x).toBeLessThan(1);
@@ -267,6 +268,19 @@ describe('награда', () => {
     expect(state.sicknessEvents).toHaveLength(4);
     expect(state.animals).toHaveLength(1);
     expect(state.animals[0]!.sick).toBe(false);
+  });
+
+  it('вид выбирается равновероятно из всех видов', () => {
+    const r = rng(11);
+    const n = 3000;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const { state } = completeTask(zoo(0), 'homework', today, r);
+      const species = state.animals[0]!.species;
+      counts.set(species, (counts.get(species) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual(SPECIES.map((s) => s.id).sort());
+    for (const c of counts.values()) expect(Math.abs(c / n - 1 / SPECIES.length)).toBeLessThan(0.04);
   });
 
   it('id зверьков и выполнений не повторяются', () => {

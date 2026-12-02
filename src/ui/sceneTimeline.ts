@@ -1,11 +1,15 @@
 // Расписание сцен с Майей: кадр — чистая функция от времени с начала сцены. Без Preact и SVG.
 // Рисует кадр src/ui/Scene.tsx. Нажатие «к концу» — это просто кадр в момент SCENE_DURATION.
 //
-// Сцена — в координатах STAGE (640×400), трава — от y = GROUND. Майя ростом около 285, зверёк — в масштабе
-// ANIMAL_SCALE от своего рисунка 200×200. Где остановиться Майе, считается от того, куда дотянется её рука
-// (frontHand), поэтому правка поз в src/art/mayaRig.ts не ломает сцены.
+// Сцена — в координатах STAGE (640×400), трава — от y = GROUND. Майя ростом около 285, хомяк — в масштабе
+// ANIMAL_SCALE от своего рисунка 200×200, зверёк другого вида — ещё в size раз крупнее (src/config/species.ts).
+// Точки рисунка (нос и середина лежачего, низ стоящего) — по виду, из src/art/points.ts.
+// Где остановиться Майе, считается от того, куда дотянется её рука (frontHand), поэтому правка поз
+// в src/art/mayaRig.ts не ломает сцены.
 
 import { HIP_Y, HOLD_SPOT, RIGS, bodyDrop, frontHand, mixRig, type MayaRig } from '../art/mayaRig';
+import { ART_POINTS, type ArtPoints } from '../art/points';
+import { speciesSize, type SpeciesId } from '../config/species';
 
 export type SceneType = 'adopt' | 'medicine' | 'heal';
 
@@ -39,17 +43,17 @@ export const SCENE_CUE: Record<SceneType, number> = {
 
 export const STAGE = { width: 640, height: 400 };
 export const GROUND = 352;
+/** Масштаб хомяка в сцене. */
 export const ANIMAL_SCALE = 0.5;
-
-/** Точки рисунка зверька (200×200): нижний край лежачего и стоящего, середина лежачего, нос лежачего. */
-const LIE_BOTTOM = 162;
-const LIE_CENTER = { x: 100, y: 123 };
-const LIE_NOSE = { x: 158, y: 134 };
-const STAND_BOTTOM = 188;
 
 export type MayaFaceKind = 'smile' | 'joy';
 
 export interface SceneFrame {
+  /**
+   * Масштаб рисунка зверька 200×200 на траве: ANIMAL_SCALE × размер вида. На руках у Майи зверёк
+   * крупнее хомяка во столько же раз, во сколько animalScale больше ANIMAL_SCALE.
+   */
+  animalScale: number;
   maya: {
     /** Где стоит Майя (ноги) по горизонтали; по вертикали — на GROUND. */
     x: number;
@@ -81,14 +85,24 @@ export interface SceneFrame {
 export interface SceneOptions {
   /** Редкая раскраска: в сцене «Новый друг» звёздочка и «Редкий!». */
   rare?: boolean;
+  /** Вид зверька: от него размер и точки рисунка. По умолчанию — хомяк. */
+  species?: SpeciesId;
+}
+
+/** Зверёк сцены: масштаб на траве и точки рисунка. */
+interface Critter {
+  scale: number;
+  pts: ArtPoints;
 }
 
 /** Кадр сцены в момент t (мс с начала). t за пределами сцены — первый или последний кадр. */
 export function sceneFrame(type: SceneType, t: number, options: SceneOptions = {}): SceneFrame {
   const time = Math.min(Math.max(t / PACE, 0), BASE_DURATION[type]);
-  if (type === 'adopt') return adopt(time, options.rare ?? false);
-  if (type === 'medicine') return medicine(time);
-  return heal(time);
+  const species = options.species ?? 'hamster';
+  const c: Critter = { scale: ANIMAL_SCALE * speciesSize(species), pts: ART_POINTS[species] };
+  if (type === 'adopt') return adopt(time, options.rare ?? false, c);
+  if (type === 'medicine') return medicine(time, c);
+  return heal(time, c);
 }
 
 // --- Сцены ---
@@ -103,10 +117,11 @@ const ANIMAL_X = 452;
 const MEDKIT_X = 470;
 
 /** Новый друг: зверёк лежит → Майя входит, наклоняется, поднимает его на руки → радуется (редкий — звёздочка). */
-function adopt(t: number, rare: boolean): SceneFrame {
+function adopt(t: number, rare: boolean, { scale, pts }: Critter): SceneFrame {
   const bendHand = frontHand(RIGS.bend);
   // Руки — у ближнего к Майе края зверька, чтобы колени и кроссовки на него не наезжали.
-  const stopX = ANIMAL_X - 14 - bendHand.x;
+  // Зверёк крупнее — край дальше от середины.
+  const stopX = ANIMAL_X - 14 * (scale / ANIMAL_SCALE) - bendHand.x;
   const PICK = 2250;
 
   let rig = walkRig(t);
@@ -117,13 +132,14 @@ function adopt(t: number, rare: boolean): SceneFrame {
   if (t >= PICK) {
     // Зверёк поднимается с травы на руки: от места на траве (в координатах корпуса) к месту у груди.
     // Тело Майи опущено на bodyDrop (присела): точку травы переводим в координаты опущенного тела.
-    const ground = toBody({ x: ANIMAL_X - stopX, y: -(LIE_BOTTOM - LIE_CENTER.y) * ANIMAL_SCALE - bodyDrop(rig) + rig.lift }, rig.bend);
+    const ground = toBody({ x: ANIMAL_X - stopX, y: -(pts.lieBottom - pts.lieCenter.y) * scale - bodyDrop(rig) + rig.lift }, rig.bend);
     const k = ease(seg(t, PICK, 2800));
     held = { x: ground.x + (HOLD_SPOT.x - ground.x) * k, y: ground.y + (HOLD_SPOT.y - ground.y) * k };
   }
 
   return {
     ...EMPTY,
+    animalScale: scale,
     maya: { x: walkX(t, stopX), rig, face: t >= 2450 ? 'joy' : 'smile', pill: false, held },
     animal: t < PICK ? { x: ANIMAL_X, pose: 'lie', sick: false, hop: 0 } : null,
     hearts: t >= 2800 ? { x: stopX + HOLD_SPOT.x + 62, y: GROUND + HOLD_SPOT.y - 20, k: seg(t, 2800, 4200) } : null,
@@ -132,7 +148,7 @@ function adopt(t: number, rare: boolean): SceneFrame {
 }
 
 /** Лекарство: Майя подходит к аптечке, открывает её, достаёт таблетку, показывает → таблетка улетает в угол, +1. */
-function medicine(t: number): SceneFrame {
+function medicine(t: number, { scale }: Critter): SceneFrame {
   const reachHand = frontHand(RIGS.reach);
   const stopX = MEDKIT_X - 16 - reachHand.x;
   // Рука ныряет в аптечку: чуть ниже, чем просто тянется.
@@ -163,6 +179,7 @@ function medicine(t: number): SceneFrame {
 
   return {
     ...EMPTY,
+    animalScale: scale,
     maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null },
     medkit: { x: MEDKIT_X, lid: ease(seg(t, 2000, 2350)) },
     flyingPill,
@@ -171,9 +188,9 @@ function medicine(t: number): SceneFrame {
 }
 
 /** Лечение: больной зверёк лежит → Майя подходит с таблеткой, наклоняется, даёт её → искорки → зверёк встаёт здоровым. */
-function heal(t: number): SceneFrame {
+function heal(t: number, { scale, pts }: Critter): SceneFrame {
   const bendHand = frontHand(RIGS.bend);
-  const nose = { x: ANIMAL_X - (LIE_NOSE.x - 100) * ANIMAL_SCALE, y: GROUND - (LIE_BOTTOM - LIE_NOSE.y) * ANIMAL_SCALE };
+  const nose = { x: ANIMAL_X - (pts.lieNose.x - 100) * scale, y: GROUND - (pts.lieBottom - pts.lieNose.y) * scale };
   const stopX = nose.x - 10 - bendHand.x;
 
   let rig = walkRig(t);
@@ -191,21 +208,22 @@ function heal(t: number): SceneFrame {
   const STAND_UP = 3100;
   const standing = t >= STAND_UP;
   const hop = standing && t < 3450 ? Math.sin(Math.PI * seg(t, STAND_UP, 3450)) * 26 : 0;
-  const center = { x: ANIMAL_X, y: GROUND - 30 };
+  const center = { x: ANIMAL_X, y: GROUND - 60 * scale };
 
   return {
     ...EMPTY,
+    animalScale: scale,
     maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null },
     animal: { x: ANIMAL_X, pose: standing ? 'stand' : 'lie', sick: t < 2700, hop },
     flyingPill,
     sparkles: t >= 2330 && t < 3100 ? { ...center, k: seg(t, 2330, 3100) } : null,
-    hearts: t >= 3450 ? { x: ANIMAL_X, y: GROUND - STAND_BOTTOM * ANIMAL_SCALE - 20, k: seg(t, 3450, BASE_DURATION.heal) } : null,
+    hearts: t >= 3450 ? { x: ANIMAL_X, y: GROUND - pts.standBottom * scale - 20, k: seg(t, 3450, BASE_DURATION.heal) } : null,
   };
 }
 
 // --- Помощники ---
 
-const EMPTY: Omit<SceneFrame, 'maya'> = {
+const EMPTY: Omit<SceneFrame, 'maya' | 'animalScale'> = {
   animal: null,
   medkit: null,
   flyingPill: null,

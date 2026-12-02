@@ -5,7 +5,7 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
 import type { ColoringId } from '../config/species';
-import { Outlined, SweatDrop, mix, paler, type ArtProps } from './common';
+import { Eye as CommonEye, Outlined, Paw as CommonPaw, Shadow, SweatDrop, mix, paler, type ArtProps, type EyeKind } from './common';
 
 interface HamsterPalette {
   body: string;
@@ -286,10 +286,6 @@ function Held({ p, sick, triangle, clipId }: Look) {
 
 // --- Части ---
 
-function Shadow({ cx, cy, rx }: { cx: number; cy: number; rx: number }) {
-  return <ellipse cx={cx} cy={cy} rx={rx} ry={7} fill="#000000" opacity={0.12} />;
-}
-
 /** Круглое ухо. inner = false — ухо видно сбоку, розового внутри не видно. */
 function Ear({ p, x, y, r, inner = true }: { p: HamsterPalette; x: number; y: number; r: number; inner?: boolean }) {
   return (
@@ -316,21 +312,8 @@ function HalfEar({ p, x, y, r, tilt }: { p: HamsterPalette; x: number; y: number
   );
 }
 
-function Paw({ p, x, y, rx, ry, toes }: { p: HamsterPalette; x: number; y: number; rx: number; ry: number; toes?: boolean }) {
-  return (
-    <g>
-      <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={p.paws} stroke={p.outline} stroke-width={2.2} />
-      {toes && (
-        <path
-          d={`M${x - rx * 0.35} ${y - ry * 0.6} v${ry * 0.7} M${x + rx * 0.35} ${y - ry * 0.6} v${ry * 0.7}`}
-          stroke={p.outline}
-          stroke-width={1.6}
-          stroke-linecap="round"
-          opacity={0.6}
-        />
-      )}
-    </g>
-  );
+function Paw({ p, ...rest }: { p: HamsterPalette; x: number; y: number; rx: number; ry: number; toes?: boolean }) {
+  return <CommonPaw {...rest} fill={p.paws} line={p.outline} />;
 }
 
 /** Передние лапки, сложенные у груди: (x, y) — между ними. Без тёмной обводки, иначе читаются как вторые глаза. */
@@ -344,7 +327,7 @@ function Hands({ p, x, y, scale = 1 }: { p: HamsterPalette; x: number; y: number
   );
 }
 
-type Eyes = 'open' | 'happy' | 'sick';
+type Eyes = EyeKind;
 
 interface FaceProps {
   p: HamsterPalette;
@@ -423,29 +406,7 @@ function Face({ p, sick, place, eyes, triangle, mark, clipId, clipShape, drop = 
   );
 }
 
-/** Глаз с центром (x, −15) от носа. open — бусинка с бликом, happy — довольная дуга, sick — полузакрытый с грустной бровью. */
+/** Глаз-бусинка с центром (x, −15) от носа — общий для всех видов (src/art/common.tsx). */
 function Eye({ p, x, kind }: { p: HamsterPalette; x: number; kind: Eyes }) {
-  const y = -15;
-  if (kind === 'happy') {
-    return <path d={`M${x - 6.5} ${y + 1} Q${x} ${y - 7} ${x + 6.5} ${y + 1}`} fill="none" stroke={p.eye} stroke-width={3} stroke-linecap="round" />;
-  }
-  if (kind === 'sick') {
-    // Бровь: внутренний конец (ближе к носу) выше — грустное лицо.
-    const inner = x < 0 ? x + 7 : x - 7;
-    const outer = x < 0 ? x - 7 : x + 7;
-    return (
-      <g>
-        <path d={`M${x - 6.5} ${y} A6.5 6.5 0 0 0 ${x + 6.5} ${y} Z`} fill={p.eye} />
-        <path d={`M${x - 8} ${y - 0.5} L${x + 8} ${y - 0.5}`} stroke={p.outline} stroke-width={2.6} stroke-linecap="round" />
-        <path d={`M${outer} ${y - 9} L${inner} ${y - 14}`} stroke={p.outline} stroke-width={2.4} stroke-linecap="round" />
-      </g>
-    );
-  }
-  return (
-    <g>
-      <circle cx={x} cy={y} r={6.5} fill={p.eye} />
-      <circle cx={x + 2.2} cy={y - 2.4} r={2.3} fill="#ffffff" />
-      <circle cx={x - 2} cy={y + 2.2} r={1} fill="#ffffff" opacity={0.8} />
-    </g>
-  );
+  return <CommonEye x={x} kind={kind} color={p.eye} line={p.outline} />;
 }

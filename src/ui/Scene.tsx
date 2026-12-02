@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AnimalArt } from '../art/Animal';
 import { Maya } from '../art/maya';
 import { Medkit, Pill } from '../art/medkit';
+import { ART_POINTS, HELD_CENTER } from '../art/points';
 import { findColoring, type SpeciesId } from '../config/species';
 import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
@@ -77,7 +78,7 @@ export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: ScenePro
   };
 
   const rare = animal ? findColoring(animal.species, animal.coloring)?.rarity === 'rare' : false;
-  const f = sceneFrame(type, t, { rare });
+  const f = sceneFrame(type, t, { rare, species: animal?.species });
 
   return (
     <div class="scene-backdrop" onPointerDown={skip}>
@@ -100,13 +101,13 @@ export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: Sc
           <Medkit lid={f.medkit.lid} />
         </g>
       )}
-      {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} />}
+      {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} s={f.animalScale} />}
       <g transform={`translate(${f.maya.x} ${GROUND})`}>
         <Maya
           rig={f.maya.rig}
           face={f.maya.face}
           item={f.maya.pill ? <Pill /> : undefined}
-          held={f.maya.held && animal ? <AnimalArt species={animal.species} coloring={animal.coloring} pose="held" /> : undefined}
+          held={f.maya.held && animal ? <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} /> : undefined}
           heldAt={f.maya.held ?? undefined}
         />
       </g>
@@ -146,13 +147,23 @@ function Backdrop() {
   );
 }
 
-function GroundAnimal({ x, pose, sick, hop, animal }: NonNullable<SceneFrame['animal']> & { animal: SceneAnimal }) {
-  const s = ANIMAL_SCALE;
+/** Зверёк на руках у Майи: Майя держит хомяка, зверёк другого вида крупнее в scale раз (вокруг середины клубка). */
+function HeldAnimal({ animal, scale }: { animal: SceneAnimal; scale: number }) {
+  const { x, y } = HELD_CENTER;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`}>
+      <AnimalArt species={animal.species} coloring={animal.coloring} pose="held" />
+    </g>
+  );
+}
+
+function GroundAnimal({ x, pose, sick, hop, animal, s }: NonNullable<SceneFrame['animal']> & { animal: SceneAnimal; s: number }) {
+  const pts = ART_POINTS[animal.species];
   // Лежачий — мордочкой к Майе (рисунок развёрнут), стоящий — как в вольере.
   const transform =
     pose === 'lie'
-      ? `translate(${x} ${GROUND}) scale(${-s} ${s}) translate(-100 -162)`
-      : `translate(${x} ${GROUND - hop}) scale(${s}) translate(-100 -188)`;
+      ? `translate(${x} ${GROUND}) scale(${-s} ${s}) translate(-100 ${-pts.lieBottom})`
+      : `translate(${x} ${GROUND - hop}) scale(${s}) translate(-100 ${-pts.standBottom})`;
   return (
     <g transform={transform}>
       <AnimalArt species={animal.species} coloring={animal.coloring} pose={pose} sick={sick} />

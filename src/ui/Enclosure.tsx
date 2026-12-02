@@ -5,8 +5,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
 import { Lawn } from '../art/lawn';
+import { speciesSize } from '../config/species';
 import type { Animal as ZooAnimal } from '../model/types';
-import { freeWanderTarget, HOME_GAP, layoutAnimals, type Box, type Field, type Gap, type Point } from './layout';
+import { freeWanderTarget, HOME_GAP, layoutAnimals, type Box, type Field, type Gap, type Point, type Spot } from './layout';
 
 /** Скорость прогулки здорового зверька, px/с. */
 const SPEED = 36;
@@ -37,7 +38,7 @@ export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = 
   const ref = useRef<HTMLElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   /** Где стоит или куда идёт каждый зверёк: по этим точкам соседи выбирают, куда пойти. */
-  const spots = useRef(new Map<string, Point>()).current;
+  const spots = useRef(new Map<string, Spot>()).current;
 
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -48,9 +49,12 @@ export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = 
     return () => observer.disconnect();
   }, []);
 
-  // Раскладка меняется, только когда меняются места или размер вольера (а не, например, болезнь).
-  const placesKey = animals.map((a) => `${a.x},${a.y}`).join(';');
-  const layout = useMemo(() => (box ? layoutAnimals(animals, box) : null), [placesKey, box]);
+  // Раскладка меняется, только когда меняются места, виды или размер вольера (а не, например, болезнь).
+  const placesKey = animals.map((a) => `${a.species},${a.x},${a.y}`).join(';');
+  const layout = useMemo(
+    () => (box ? layoutAnimals(animals.map((a) => ({ x: a.x, y: a.y, scale: speciesSize(a.species) })), box) : null),
+    [placesKey, box],
+  );
 
   return (
     <section ref={ref} class={healMode ? 'enclosure heal-mode' : 'enclosure'} aria-label="Вольер">
@@ -63,8 +67,9 @@ export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = 
             hidden={hiddenIds.has(a.id)}
             home={layout.homes[i]!}
             size={layout.size}
+            scale={speciesSize(a.species)}
             radius={layout.radius}
-            field={layout.field}
+            field={layout.fields[i]!}
             spots={spots}
             onTap={onAnimalTap}
           />
@@ -77,10 +82,13 @@ interface WandererProps {
   animal: ZooAnimal;
   hidden: boolean;
   home: Point;
+  /** Размер хомяка, px. */
   size: number;
+  /** Во сколько раз этот зверёк крупнее хомяка. */
+  scale: number;
   radius: number;
   field: Field;
-  spots: Map<string, Point>;
+  spots: Map<string, Spot>;
   onTap?: (animal: ZooAnimal) => void;
 }
 
@@ -89,12 +97,12 @@ interface WandererProps {
  * (CSS transition по transform), переваливаясь; иногда просто разворачивается. Свободной точки нет —
  * стоит на месте. Порядок наложения — по глубине: кто ниже, тот впереди.
  */
-function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: WandererProps) {
+function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onTap }: WandererProps) {
   const { sick } = animal;
   const [pos, setPos] = useState<Point>(home);
   const [duration, setDuration] = useState(0);
   const [walking, setWalking] = useState(false);
-  // Хомяк нарисован мордочкой чуть влево; right — отражён.
+  // Зверьки нарисованы мордочкой чуть влево; right — отражён.
   const [right, setRight] = useState(() => Math.random() < 0.5);
   const posRef = useRef(home);
   const walkEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,7 +111,7 @@ function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: W
   const wasHidden = useRef(hidden);
 
   useEffect(() => {
-    spots.set(animal.id, posRef.current);
+    spots.set(animal.id, { ...posRef.current, s: scale });
     return () => {
       clearTimeout(walkEnd.current);
       spots.delete(animal.id);
@@ -144,7 +152,7 @@ function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: W
       const sec = Math.max(0.6, Math.hypot(target.x - from.x, target.y - from.y) / SPEED) * slow;
       if (Math.abs(target.x - from.x) > 2) setRight(target.x > from.x);
       posRef.current = target;
-      spots.set(animal.id, target);
+      spots.set(animal.id, { ...target, s: scale });
       setDuration(sec);
       setPos(target);
       setWalking(true);
@@ -159,7 +167,7 @@ function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: W
       else {
         const r = sick ? radius / 2 : radius;
         const others = [...spots].flatMap(([id, p]) => (id === animal.id ? [] : [p]));
-        const target = freeWanderTarget(home, r, field, others, size, WALK_GAP, Math.random);
+        const target = freeWanderTarget(home, r, field, others, size, WALK_GAP, Math.random, undefined, scale);
         if (target) busy = goTo(target);
       }
       next = setTimeout(step, (busy + (2 + Math.random() * 4) * slow) * 1000);
@@ -172,7 +180,7 @@ function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: W
     const first = away ? goTo(home) : 0;
     next = setTimeout(step, (first + Math.random() * 4 * slow) * 1000);
     return () => clearTimeout(next);
-  }, [home.x, home.y, radius, size, sick, field.left, field.right, field.top, field.bottom]);
+  }, [home.x, home.y, radius, size, scale, sick, field.left, field.right, field.top, field.bottom]);
 
   const tap = () => {
     onTap?.(animal);
@@ -189,13 +197,14 @@ function Wanderer({ animal, hidden, home, size, radius, field, spots, onTap }: W
     );
   };
 
+  const side = size * scale;
   return (
     <div
       class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}`}
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        transform: `translate3d(${pos.x - size / 2}px, ${pos.y - size}px, 0)`,
+        width: `${side}px`,
+        height: `${side}px`,
+        transform: `translate3d(${pos.x - side / 2}px, ${pos.y - side}px, 0)`,
         transitionDuration: `${duration}s`,
         zIndex: Math.round(pos.y),
       }}

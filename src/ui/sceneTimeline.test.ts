@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HIP_Y, HOLD_SPOT, RIGS, bodyDrop, frontHand, mixRig, type MayaRig } from '../art/mayaRig';
+import { ART_POINTS } from '../art/points';
+import { findSpecies, SPECIES, type SpeciesId } from '../config/species';
 import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, SCENE_TYPES, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 /** Все кадры сцены через каждые step мс, включая последний. */
@@ -168,6 +170,36 @@ describe('сцена «Лечение»', () => {
     expect(healed).toBeGreaterThan(swallowed);
     expect(all[healed]!.f.sparkles).not.toBeNull();
     expect(stood).toBeGreaterThan(healed);
+  });
+});
+
+describe('виды разного размера (src/config/species.ts, src/art/points.ts)', () => {
+  const speciesFrames = (type: SceneType, species: SpeciesId) => {
+    const out: SceneFrame[] = [];
+    for (let t = 0; t <= SCENE_DURATION[type]; t += 10) out.push(sceneFrame(type, t, { species }));
+    return out;
+  };
+
+  it.each(SPECIES.map((s) => s.id))('%s: масштаб на траве — ANIMAL_SCALE × размер вида', (species) => {
+    expect(sceneFrame('adopt', 0, { species }).animalScale).toBeCloseTo(ANIMAL_SCALE * findSpecies(species)!.size);
+  });
+
+  it.each(SPECIES.map((s) => s.id))('%s: Майя поднимает зверька с того места, где он лежал', (species) => {
+    const all = speciesFrames('adopt', species);
+    const i = all.findIndex((f) => f.maya.held);
+    const lying = all[i - 1]!;
+    const pts = ART_POINTS[species];
+    const center = { x: lying.animal!.x, y: GROUND - (pts.lieBottom - pts.lieCenter.y) * lying.animalScale };
+    expect(dist(heldOnStage(all[i]!), center)).toBeLessThan(2);
+    expect(Math.abs(handOnStage(lying).x - lying.animal!.x)).toBeLessThan(30 * (lying.animalScale / ANIMAL_SCALE));
+  });
+
+  it.each(SPECIES.map((s) => s.id))('%s: таблетка долетает до носа лежачего', (species) => {
+    const all = speciesFrames('heal', species);
+    const last = all.filter((f) => f.flyingPill).at(-1)!;
+    const pts = ART_POINTS[species];
+    const nose = { x: last.animal!.x - (pts.lieNose.x - 100) * last.animalScale, y: GROUND - (pts.lieBottom - pts.lieNose.y) * last.animalScale };
+    expect(dist(last.flyingPill!, nose)).toBeLessThan(4);
   });
 });
 

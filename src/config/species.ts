@@ -16,6 +16,11 @@ export interface ColoringConfig {
 export interface SpeciesConfig {
   id: string;
   title: string;
+  /**
+   * Во сколько раз зверёк крупнее хомяка — в вольере и в сценах. Настоящие размеры не соблюдаются:
+   * кошка лишь чуть больше хомяка, вомбат — примерно как кошка, тигр — самый крупный.
+   */
+  size: number;
   colorings: readonly ColoringConfig[];
 }
 
@@ -23,11 +28,25 @@ const SPECIES_LIST = [
   {
     id: 'hamster',
     title: 'Хомяк',
+    size: 1,
     colorings: [
       { id: 'ginger', title: 'Рыжий', rarity: 'common' },
       { id: 'white', title: 'Белый', rarity: 'common' },
       // Светлый хомяк с серым треугольником от носа к ушам.
       { id: 'gray-triangle', title: 'Серый треугольник', rarity: 'rare' },
+    ],
+  },
+  {
+    id: 'cat',
+    title: 'Кошка',
+    size: 1.2,
+    colorings: [
+      { id: 'gray-tabby', title: 'Серая полосатая', rarity: 'common' },
+      { id: 'black', title: 'Чёрная', rarity: 'common' },
+      // Белая с рыжими и чёрными пятнами.
+      { id: 'calico', title: 'Трёхцветная', rarity: 'rare' },
+      // Кремовая, тёмно-коричневые уши, маска, лапы и хвост, голубые глаза.
+      { id: 'siamese', title: 'Сиамская', rarity: 'rare' },
     ],
   },
 ] as const satisfies readonly SpeciesConfig[];
@@ -48,6 +67,11 @@ export function findSpecies(id: string): (SpeciesConfig & { id: SpeciesId }) | u
 
 export function isSpeciesId(x: unknown): x is SpeciesId {
   return typeof x === 'string' && findSpecies(x) !== undefined;
+}
+
+/** Размер вида относительно хомяка; неизвестный вид — как хомяк. */
+export function speciesSize(id: string): number {
+  return findSpecies(id)?.size ?? 1;
 }
 
 export function findColoring(speciesId: string, coloringId: string): ColoringConfig | undefined {

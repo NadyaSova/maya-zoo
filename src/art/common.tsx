@@ -53,6 +53,80 @@ export function Outlined({ draw, fill, stroke, width = 6 }: { draw: () => Compon
   );
 }
 
+/** Тень на траве под зверьком. */
+export function Shadow({ cx, cy, rx }: { cx: number; cy: number; rx: number }) {
+  return <ellipse cx={cx} cy={cy} rx={rx} ry={7} fill="#000000" opacity={0.12} />;
+}
+
+/** Лапка-овал; toes — две чёрточки пальчиков. */
+export function Paw({ x, y, rx, ry, toes, fill, line }: { x: number; y: number; rx: number; ry: number; toes?: boolean; fill: string; line: string }) {
+  return (
+    <g>
+      <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={fill} stroke={line} stroke-width={2.2} />
+      {toes && (
+        <path
+          d={`M${x - rx * 0.35} ${y - ry * 0.6} v${ry * 0.7} M${x + rx * 0.35} ${y - ry * 0.6} v${ry * 0.7}`}
+          stroke={line}
+          stroke-width={1.6}
+          stroke-linecap="round"
+          opacity={0.6}
+        />
+      )}
+    </g>
+  );
+}
+
+/** open — бусинка с бликами, happy — довольная дуга (на руках), sick — полузакрытый с грустной бровью. */
+export type EyeKind = 'open' | 'happy' | 'sick';
+
+export interface EyeProps {
+  /** Центр глаза: x от носа, глаз на 15 выше носа (y = −15), если не задано иначе. */
+  x: number;
+  y?: number;
+  r?: number;
+  kind: EyeKind;
+  /** Цвет глаза-бусинки (или зрачка, если есть радужка). */
+  color: string;
+  /** Цвет бровей и века. */
+  line: string;
+  /** Цветная радужка (кошка, тигр): глаз — радужка с вытянутым тёмным зрачком. Без неё — тёмная бусинка. */
+  iris?: string;
+}
+
+/** Глаз. Блики одинаковые у всех видов: крупный справа сверху, маленький слева снизу. */
+export function Eye({ x, y = -15, r = 6.5, kind, color, line, iris }: EyeProps) {
+  if (kind === 'happy') {
+    return <path d={`M${x - r} ${y + 1} Q${x} ${y - 7} ${x + r} ${y + 1}`} fill="none" stroke={color} stroke-width={3} stroke-linecap="round" />;
+  }
+  if (kind === 'sick') {
+    // Бровь: внутренний конец (ближе к носу) выше — грустное лицо.
+    const inner = x < 0 ? x + 7 : x - 7;
+    const outer = x < 0 ? x - 7 : x + 7;
+    return (
+      <g>
+        <path d={`M${x - r} ${y} A${r} ${r} 0 0 0 ${x + r} ${y} Z`} fill={iris ?? color} />
+        {iris && <path d={`M${x - r * 0.3} ${y} A${r * 0.3} ${r * 0.55} 0 0 0 ${x + r * 0.3} ${y} Z`} fill={color} />}
+        <path d={`M${x - r - 1.5} ${y - 0.5} L${x + r + 1.5} ${y - 0.5}`} stroke={line} stroke-width={2.6} stroke-linecap="round" />
+        <path d={`M${outer} ${y - 9} L${inner} ${y - 14}`} stroke={line} stroke-width={2.4} stroke-linecap="round" />
+      </g>
+    );
+  }
+  return (
+    <g>
+      {iris ? (
+        <>
+          <circle cx={x} cy={y} r={r} fill={iris} stroke={color} stroke-width={1.2} />
+          <ellipse cx={x} cy={y} rx={r * 0.52} ry={r * 0.74} fill={color} />
+        </>
+      ) : (
+        <circle cx={x} cy={y} r={r} fill={color} />
+      )}
+      <circle cx={x + r * 0.34} cy={y - r * 0.37} r={r * 0.35} fill="#ffffff" />
+      <circle cx={x - r * 0.31} cy={y + r * 0.34} r={r * 0.15} fill="#ffffff" opacity={0.8} />
+    </g>
+  );
+}
+
 /** Капля пота: болеет, у него жар. (x, y) — середина капли. */
 export function SweatDrop({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
   return (

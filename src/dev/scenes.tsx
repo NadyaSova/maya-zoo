@@ -1,6 +1,7 @@
 // Демо сцен с Майей: выбор зверька, три кнопки сцен, позы Майи, раскадровка.
 // Только для разработки: npm run dev → http://localhost:5180/scenes.html. В сборку не попадает (сборка берёт index.html).
-// Адрес с ?play=adopt (medicine, heal) сразу запускает сцену; &coloring=gray-triangle — раскраска, &slow=4 — замедление.
+// Адрес с ?play=adopt (medicine, heal) сразу запускает сцену; &species=cat — вид, &coloring=gray-triangle — раскраска,
+// &slow=4 — замедление.
 
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
@@ -35,7 +36,7 @@ const STORY_STEP = 500;
 const params = new URLSearchParams(location.search);
 
 function Demo() {
-  const [species, setSpecies] = useState<SpeciesId>(SPECIES[0]!.id);
+  const [species, setSpecies] = useState<SpeciesId>((SPECIES.find((s) => s.id === params.get('species')) ?? SPECIES[0]!).id);
   const speciesConfig = SPECIES.find((s) => s.id === species) ?? SPECIES[0]!;
   const [coloring, setColoring] = useState(params.get('coloring') ?? speciesConfig.colorings[0]!.id);
   const [slow, setSlow] = useState(Number(params.get('slow')) || 1);
@@ -56,7 +57,14 @@ function Demo() {
       <section class="d-controls">
         <label>
           Вид{' '}
-          <select value={species} onChange={(e) => setSpecies((e.currentTarget as HTMLSelectElement).value as SpeciesId)}>
+          <select
+            value={species}
+            onChange={(e) => {
+              const id = (e.currentTarget as HTMLSelectElement).value as SpeciesId;
+              setSpecies(id);
+              setColoring(SPECIES.find((s) => s.id === id)!.colorings[0]!.id);
+            }}
+          >
             {SPECIES.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.title}
@@ -133,7 +141,7 @@ function Demo() {
             <div class="d-story">
               {storyTimes(type).map((t) => (
                 <figure key={t} class="d-frame">
-                  <SceneStage frame={sceneFrame(type, t, { rare: isRare(animal) })} animal={type === 'medicine' ? null : animal} />
+                  <SceneStage frame={sceneFrame(type, t, { rare: isRare(animal), species })} animal={type === 'medicine' ? null : animal} />
                   <figcaption>{(t / 1000).toFixed(1)} с</figcaption>
                 </figure>
               ))}

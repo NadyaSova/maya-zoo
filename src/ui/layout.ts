@@ -1,5 +1,7 @@
 // Раскладка вольера: размер зверьков, где их дом и куда они бродят. Чистые функции, всё в пикселях вольера.
 // Точка зверька — его лапы (середина нижнего края рисунка): по ней считается и место, и порядок наложения.
+// Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
+// больше места до соседей и больше запаса до краёв вольера.
 
 import type { Rng } from '../logic/rng';
 
@@ -13,6 +15,11 @@ export interface Point {
   y: number;
 }
 
+/** Где стоит или куда идёт зверёк и во сколько раз он крупнее хомяка (по умолчанию 1). */
+export interface Spot extends Point {
+  s?: number;
+}
+
 /** Где могут стоять лапы зверька, чтобы рисунок не вылезал за вольер и не заходил на забор. */
 export interface Field {
   left: number;
@@ -22,9 +29,12 @@ export interface Field {
 }
 
 export interface Layout {
-  /** Сторона квадрата рисунка, px. */
+  /** Сторона квадрата рисунка хомяка, px. Зверёк крупнее в scale раз — сторона size × scale. */
   size: number;
+  /** Поле хомяка. */
   field: Field;
+  /** Поле каждого зверька — с запасом под его размер, в том же порядке, что и зверьки. */
+  fields: Field[];
   /** Дом каждого зверька — в том же порядке, что и зверьки. */
   homes: Point[];
   /** Как далеко от дома зверёк уходит. */
@@ -52,7 +62,10 @@ export const HOME_GAP: Gap = { x: 0.75, y: 0.55 };
 const GAP_X = HOME_GAP.x;
 const GAP_Y = HOME_GAP.y;
 
-/** Размер зверька: до 10 — крупные, дальше мельче (площадь на всех примерно та же), но не меньше MIN_SIZE. */
+/**
+ * Размер хомяка: до 10 зверьков — крупные, дальше мельче (площадь на всех примерно та же), но не меньше MIN_SIZE.
+ * count — сколько места занимают зверьки в «хомяках»: зверёк в scale раз крупнее считается за scale².
+ */
 export function animalSize(count: number, box: Box): number {
   const big = clamp(Math.min(box.w, box.h) * 0.22, MIN_SIZE, MAX_SIZE);
   if (count <= ROOMY) return Math.round(big);
@@ -73,28 +86,40 @@ export function placeIn(x: number, y: number, f: Field): Point {
   return { x: f.left + x * (f.right - f.left), y: f.top + y * (f.bottom - f.top) };
 }
 
+/** Сколько места нужно паре: среднее их размеров (в хомяках). */
+function pairNeed(a = 1, b = 1): number {
+  return (a + b) / 2;
+}
+
 /**
- * Раздвигает точки, чтобы зверьки не налезали друг на друга: каждой паре нужно GAP_X × GAP_Y размеров
- * (эллипс). Детерминировано: одни и те же точки — тот же результат. Если места не хватает, возвращает
- * лучшее, что получилось.
+ * Раздвигает точки, чтобы зверьки не налезали друг на друга: паре хомяков нужно GAP_X × GAP_Y размеров
+ * (эллипс), паре покрупнее — больше, по среднему размеру пары. fields — поле каждой точки (или одно на всех).
+ * Детерминировано: одни и те же точки — тот же результат. Если места не хватает, возвращает лучшее, что получилось.
  */
-export function spread(points: readonly Point[], size: number, f: Field, maxRounds = 300): Point[] {
+export function spread(
+  points: readonly Spot[],
+  size: number,
+  fields: Field | readonly Field[],
+  maxRounds = 300,
+): Point[] {
   const sx = size * GAP_X;
   const sy = size * GAP_Y;
-  // В этих единицах нужное расстояние — 1 во все стороны.
-  const p = points.map((q) => ({ x: q.x / sx, y: q.y / sy }));
-  const lo = { x: f.left / sx, y: f.top / sy };
-  const hi = { x: f.right / sx, y: f.bottom / sy };
+  const fieldOf = (i: number): Field => ('left' in fields ? fields : fields[i]!);
+  // В этих единицах паре хомяков нужно расстояние 1 во все стороны.
+  const p = points.map((q) => ({ x: q.x / sx, y: q.y / sy, s: q.s ?? 1 }));
+  const lo = p.map((_, i) => ({ x: fieldOf(i).left / sx, y: fieldOf(i).top / sy }));
+  const hi = p.map((_, i) => ({ x: fieldOf(i).right / sx, y: fieldOf(i).bottom / sy }));
   for (let round = 0; round < maxRounds; round++) {
     let moved = false;
     for (let i = 0; i < p.length; i++) {
       for (let j = i + 1; j < p.length; j++) {
         const a = p[i]!;
         const b = p[j]!;
+        const need = pairNeed(a.s, b.s);
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         const d = Math.hypot(dx, dy);
-        if (d >= 1) continue;
+        if (d >= need) continue;
         if (d < 1e-9) {
           // Совпали — расходятся в сторону, которая зависит только от номеров.
           const angle = (i * 7 + j) * 2.399;
@@ -104,7 +129,7 @@ export function spread(points: readonly Point[], size: number, f: Field, maxRoun
           dx /= d;
           dy /= d;
         }
-        const push = (1 - d) / 2 + 1e-3;
+        const push = (need - d) / 2 + 1e-3;
         a.x -= dx * push;
         a.y -= dy * push;
         b.x += dx * push;
@@ -112,10 +137,10 @@ export function spread(points: readonly Point[], size: number, f: Field, maxRoun
         moved = true;
       }
     }
-    for (const q of p) {
-      q.x = clamp(q.x, lo.x, hi.x);
-      q.y = clamp(q.y, lo.y, hi.y);
-    }
+    p.forEach((q, i) => {
+      q.x = clamp(q.x, lo[i]!.x, hi[i]!.x);
+      q.y = clamp(q.y, lo[i]!.y, hi[i]!.y);
+    });
     if (!moved) break;
   }
   return p.map((q) => ({ x: q.x * sx, y: q.y * sy }));
@@ -137,9 +162,12 @@ export function wanderTarget(home: Point, radius: number, f: Field, rng: Rng): P
   };
 }
 
-/** Не налезает ли точка на соседей: до каждого не меньше gap (эллипс в долях размера). */
-export function isClear(p: Point, others: readonly Point[], size: number, gap: Gap): boolean {
-  return others.every((o) => Math.hypot((p.x - o.x) / (size * gap.x), (p.y - o.y) / (size * gap.y)) >= 1);
+/**
+ * Не налезает ли точка на соседей: до каждого не меньше gap (эллипс в долях размера хомяка),
+ * умноженного на средний размер пары. scale — размер того, кто идёт.
+ */
+export function isClear(p: Point, others: readonly Spot[], size: number, gap: Gap, scale = 1): boolean {
+  return others.every((o) => Math.hypot((p.x - o.x) / (size * gap.x), (p.y - o.y) / (size * gap.y)) >= pairNeed(scale, o.s));
 }
 
 /**
@@ -150,29 +178,35 @@ export function freeWanderTarget(
   home: Point,
   radius: number,
   f: Field,
-  others: readonly Point[],
+  others: readonly Spot[],
   size: number,
   gap: Gap,
   rng: Rng,
   tries = 12,
+  scale = 1,
 ): Point | null {
   for (let i = 0; i < tries; i++) {
     const t = wanderTarget(home, radius, f, rng);
-    if (isClear(t, others, size, gap)) return t;
+    if (isClear(t, others, size, gap, scale)) return t;
   }
   return null;
 }
 
-/** Всё для вольера сразу: размер, поле, дома (раздвинутые) и радиус прогулки. */
-export function layoutAnimals(animals: readonly { x: number; y: number }[], box: Box): Layout {
-  const size = animalSize(animals.length, box);
+/**
+ * Всё для вольера сразу: размер, поля, дома (раздвинутые) и радиус прогулки.
+ * scale — во сколько раз зверёк крупнее хомяка (по умолчанию 1).
+ */
+export function layoutAnimals(animals: readonly { x: number; y: number; scale?: number }[], box: Box): Layout {
+  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0);
+  const size = animalSize(load, box);
   const field = fieldFor(box, size);
+  const fields = animals.map((a) => (a.scale && a.scale !== 1 ? fieldFor(box, size * a.scale) : field));
   const homes = spread(
-    animals.map((a) => placeIn(a.x, a.y, field)),
+    animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
     size,
-    field,
+    fields,
   );
-  return { size, field, homes, radius: wanderRadius(animals.length, size, field) };
+  return { size, field, fields, homes, radius: wanderRadius(load, size, field) };
 }
 
 function clamp(v: number, lo: number, hi: number): number {

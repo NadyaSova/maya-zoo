@@ -55,6 +55,32 @@ describe('layoutAnimals', () => {
     }
   });
 
+  it.each([10, 30])('%i зверьков разного размера: крупным больше места до соседей и до краёв', (n) => {
+    const scales = [1, 1.1, 1.5];
+    const places = randomPlaces(n, 4).map((p, i) => ({ ...p, scale: scales[i % 3]! }));
+    const { size, fields, homes } = layoutAnimals(places, BOX);
+    for (let i = 0; i < n; i++) {
+      const f = fields[i]!;
+      const side = size * places[i]!.scale;
+      expect(inField(homes[i]!, f)).toBe(true);
+      expect(f.left - side / 2).toBeGreaterThanOrEqual(0);
+      expect(f.right + side / 2).toBeLessThanOrEqual(BOX.w);
+      for (let j = i + 1; j < n; j++) {
+        const need = (places[i]!.scale + places[j]!.scale) / 2;
+        const dx = (homes[i]!.x - homes[j]!.x) / (size * 0.75);
+        const dy = (homes[i]!.y - homes[j]!.y) / (size * 0.55);
+        expect(Math.hypot(dx, dy)).toBeGreaterThan(need - 0.01);
+      }
+    }
+  });
+
+  it('крупные зверьки занимают больше места: хомяки мельче, чем в вольере из одних хомяков', () => {
+    const places = randomPlaces(20, 5);
+    const hamsters = layoutAnimals(places, BOX).size;
+    const mixed = layoutAnimals(places.map((p) => ({ ...p, scale: 1.3 })), BOX).size;
+    expect(mixed).toBeLessThan(hamsters);
+  });
+
   it('одинаковые места — одинаковая раскладка', () => {
     const places = randomPlaces(30, 7);
     expect(layoutAnimals(places, BOX)).toEqual(layoutAnimals(places, BOX));
@@ -113,6 +139,13 @@ describe('freeWanderTarget', () => {
       expect(isClear(t, others, size, HOME_GAP)).toBe(true);
     }
     expect(found).toBeGreaterThan(100);
+  });
+
+  it('крупному соседу нужно больше места', () => {
+    const p = { x: 480 + size * 0.75 * 1.05, y: 500 };
+    expect(isClear(p, [{ ...home, s: 1 }], size, HOME_GAP)).toBe(true);
+    expect(isClear(p, [{ ...home, s: 1.5 }], size, HOME_GAP)).toBe(false);
+    expect(isClear(p, [{ ...home, s: 1 }], size, HOME_GAP, 1.5)).toBe(false);
   });
 
   it('если вокруг всё занято — остаётся на месте (null)', () => {
