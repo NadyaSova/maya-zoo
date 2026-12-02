@@ -238,9 +238,18 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
           </>
         )}
       </g>
-      {fig.innerEars.map((d) => (
-        <path key={d} d={d} fill={p.earInner} stroke-linejoin="round" />
-      ))}
+      {/* Розовое в ушах видно только на ушах: маска — уши белым, голова и тело чёрным. */}
+      <defs>
+        <mask id={`${clipId}-ears`}>
+          <g fill="#ffffff">{ears()}</g>
+          <g fill="#000000">{fig.shape()}</g>
+        </mask>
+      </defs>
+      <g mask={`url(#${clipId}-ears)`}>
+        {fig.innerEars.map((d) => (
+          <path key={d} d={d} fill={p.earInner} stroke-linejoin="round" />
+        ))}
+      </g>
     </>
   );
 }
@@ -251,7 +260,7 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
 function Stand(look: Look) {
   const { p, sick } = look;
   const fig: Figure = {
-    ears: ['M52 72 L55 27 Q57 18 64 23 L92 47 Z', 'M106 46 L133 25 Q141 19 142 28 L144 70 Z'],
+    ears: ['M55.6 69.8 L58.1 32.9 Q59.7 25.5 65.4 29.6 L88.4 49.2 Z', 'M109.4 48.2 L131.6 30.9 Q138.1 26 138.9 33.4 L140.6 67.8 Z'],
     shape: () => (
       <>
         <ellipse cx={102} cy={142} rx={48} ry={44} />
@@ -259,7 +268,7 @@ function Stand(look: Look) {
       </>
     ),
     mask: [94, 96, 31, 25],
-    innerEars: ['M60 57 L62 30 L80 45 Z', 'M117 44 L135 31 L137 57 Z'],
+    innerEars: ['M62.2 57.5 L63.8 35.3 L78.6 47.6 Z', 'M118.4 46.5 L133.2 35.9 L134.8 57.2 Z'],
     stripes: [
       'M86 52 L88 63',
       'M98 48 L98 61',
@@ -305,7 +314,7 @@ function Lie(look: Look) {
   const { p, sick, clipId } = look;
   const body = () => <path d="M44 160 C22 158 18 122 44 110 C70 98 112 100 136 106 C160 112 170 138 164 160 Z" />;
   const fig: Figure = {
-    ears: ['M112 94 L111 55 Q112 46 119 50 L140 74 Z', 'M156 74 L172 52 Q179 46 181 55 L182 96 Z'],
+    ears: ['M114.5 92.2 L113.7 60.2 Q114.5 52.8 120.3 56.1 L137.5 75.8 Z', 'M158.3 76 L171.5 57.9 Q177.2 53 178.8 60.4 L179.7 94 Z'],
     shape: () => (
       <>
         {body()}
@@ -313,7 +322,7 @@ function Lie(look: Look) {
       </>
     ),
     mask: [146, 113, 27, 21],
-    innerEars: ['M117 82 L118 57 L132 71 Z', 'M163 71 L175 57 L177 83 Z'],
+    innerEars: ['M118.6 82.4 L119.4 61.9 L130.9 73.3 Z', 'M164.1 73.5 L173.9 62 L175.6 83.4 Z'],
     stripes: [
       'M58 110 Q63 121 57 132',
       'M78 104 Q83 117 77 129',
@@ -354,7 +363,7 @@ function Held(look: Look) {
   const { p, sick, clipId } = look;
   const ball = () => <ellipse cx={104} cy={128} rx={58} ry={42} />;
   const fig: Figure = {
-    ears: ['M54 86 L53 41 Q54 32 61 36 L86 60 Z', 'M104 58 L124 37 Q131 31 133 40 L136 84 Z'],
+    ears: ['M56.9 83.7 L56.1 46.8 Q56.9 39.4 62.6 42.7 L83.1 62.3 Z', 'M106.9 60.3 L123.3 43.1 Q129 38.2 130.7 45.6 L133.1 81.7 Z'],
     shape: () => (
       <>
         {ball()}
@@ -362,7 +371,7 @@ function Held(look: Look) {
       </>
     ),
     mask: [94, 101, 28, 22],
-    innerEars: ['M59 69 L60 41 L77 55 Z', 'M112 55 L126 43 L130 70 Z'],
+    innerEars: ['M61 69.7 L61.8 46.8 L75.7 58.2 Z', 'M113.4 57.9 L124.9 48 L128.2 70.2 Z'],
     stripes: [
       'M84 62 L86 72',
       'M94 58 L94 70',
