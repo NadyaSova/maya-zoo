@@ -17,6 +17,8 @@ export default defineConfig({
       // Иконки генерируются из public/icon.svg по pwa-assets.config.ts.
       pwaAssets: { config: true },
       manifest: {
+        // id не меняется, даже если поменяется start_url: Android считает это тем же приложением.
+        id: base,
         name: 'Зоопарк Майи',
         short_name: 'Зоопарк',
         description: 'Вольер, в котором появляются зверьки за выполненные дела.',
@@ -26,11 +28,15 @@ export default defineConfig({
         orientation: 'landscape',
         start_url: base,
         scope: base,
-        theme_color: '#7CC46A',
-        background_color: '#FFF8E7',
+        // Полоса состояния Android — цвета верха лужайки; экран запуска — цвета панели заданий.
+        // <meta name="theme-color"> в index.html плагин дописывает сам.
+        theme_color: '#b6e39d',
+        background_color: '#fff8e7',
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
+        // Без webmanifest: плагин сам кладёт manifest в список кэша. Если найти его ещё и по шаблону, он попадает
+        // туда дважды с разными версиями, workbox падает, и service worker остаётся без кэша — офлайн не работает.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
       },
     }),
   ],

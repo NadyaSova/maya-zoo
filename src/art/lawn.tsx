@@ -148,7 +148,8 @@ function Rock() {
   );
 }
 
-function Tuft() {
+/** Пучок травы, viewBox 0 0 40 30. Нужен и иконке приложения (src/dev/icon.tsx). */
+export function Tuft() {
   return (
     <path
       d="M6 30 Q8 16 2 6 Q12 14 14 30 M14 30 Q16 10 20 0 Q22 12 22 30 M22 30 Q26 14 36 8 Q30 18 30 30"
@@ -160,7 +161,8 @@ function Tuft() {
   );
 }
 
-function Flower({ petals }: { petals: string }) {
+/** Цветок, viewBox 0 0 30 30. */
+export function Flower({ petals }: { petals: string }) {
   return (
     <g>
       <path d="M15 30 Q14 24 15 18" fill="none" stroke={BLADE} stroke-width={2} stroke-linecap="round" />

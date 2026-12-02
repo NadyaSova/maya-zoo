@@ -1,13 +1,13 @@
 import { render } from 'preact';
-import { registerSW } from 'virtual:pwa-register';
 import { App } from './app';
+import { setupServiceWorker } from './pwa';
 import { requestPersistence } from './storage/browser';
 import { ConfirmHost } from './ui/confirm';
 import './styles.css';
 
 // Service worker: офлайн-работа и установка на планшет.
-// Новая версия подхватывается автоматически при следующем открытии.
-registerSW({ immediate: true });
+// Новая версия включается при следующем открытии, перезагрузка — только пока приложение свёрнуто (src/pwa.ts).
+setupServiceWorker();
 
 // Без системного меню по долгому нажатию.
 document.addEventListener('contextmenu', (e) => e.preventDefault());

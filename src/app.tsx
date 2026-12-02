@@ -11,6 +11,7 @@ import { findTask, type TaskId } from './config/tasks';
 import { completeTask, healAnimal, RuleError, timerEndsAt } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, Reward, ZooState } from './model/types';
+import { setUpdateGuard } from './pwa';
 import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
 import { openZooDb, type ZooDb } from './storage/db';
@@ -93,6 +94,14 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
    * и Майя должна увидеть сцену, когда откроет приложение. Свернули посреди сцены — при открытии она начнётся заново.
    */
   const [visible, setVisible] = useState(document.visibilityState === 'visible');
+  /** Последнее сохранение: новая версия приложения не перезагружает страницу, пока оно не закончилось. */
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * Можно ли перезагрузить страницу на новую версию (src/pwa.ts): нет сцен в очереди и закрыты настройки.
+   * Настройки — потому что выбор файла копии на Android сворачивает приложение.
+   */
+  const quietRef = useRef(true);
+  quietRef.current = scenes.length === 0 && !settingsOpen;
 
   /** Новое состояние: на экран и в базу. То же самое состояние не сохраняется повторно. */
   function commit(next: ZooState): Promise<void> {
@@ -101,6 +110,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     setState(next);
     setNow(Date.now());
     const saved = saveState(db, next);
+    lastSave.current = saved;
     saved.then(
       () => setSaveError(null),
       (e: unknown) => {
@@ -249,6 +259,7 @@ function Zoo({ db, initial }: { db: ZooDb; initial: ZooState }) {
     document.addEventListener('visibilitychange', onVisible);
     const id = setInterval(checkDays, CHECK_EVERY_MS);
     installConsoleApi({ get: () => stateRef.current, set: commit });
+    setUpdateGuard({ quiet: () => quietRef.current, saved: () => lastSave.current });
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(id);
