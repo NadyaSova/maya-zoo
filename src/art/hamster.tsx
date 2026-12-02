@@ -33,7 +33,7 @@ interface HamsterColoring {
   layers: readonly HamsterLayer[];
 }
 
-const PINK = { earInner: '#f6b3ad', nose: '#e57f7c', paws: '#f8c6bb', cheek: '#ff9a9a' };
+const PINK = { earInner: '#f6b3ad', nose: '#f294a8', paws: '#f8c6bb', cheek: '#ff9a9a' };
 
 /** Палитры по id раскраски из src/config/species.ts. Новая раскраска в конфиге без палитры здесь — ошибка сборки. */
 export const HAMSTER_COLORINGS: Record<ColoringId<'hamster'>, HamsterColoring> = {
@@ -205,7 +205,7 @@ function LieSide({ p, sick, triangle, clipId }: Look) {
  * переходит в тело без шеи, нижний край ровный.
  */
 const LOAF_BODY =
-  'M30 160 C14 158 12 130 26 112 C40 94 70 86 100 86 C130 86 160 88 176 104 C190 118 194 140 186 152 C182 158 176 160 168 160 Z';
+  'M50 160 C34 158 32 130 46 112 C60 94 86 86 112 86 C136 86 160 88 176 104 C190 118 194 140 186 152 C182 158 176 160 168 160 Z';
 
 /**
  * Серый треугольник «хлебушка», ориентиры как у стоящего: вершина на носу (158, 134), стороны выгнуты дугой
@@ -226,10 +226,11 @@ function LieLoaf({ p, sick, triangle, clipId }: Look) {
   // Дальнее — такой же полукруг, наклон зеркальный, вперёд; прямой край спрятан за головой.
   const farEar = { x: 167, y: 101, r: 14, tilt: 28 };
   const body = () => <path d={LOAF_BODY} />;
+  // Силуэт LOAF_BODY начинается с x = 32, а не с 12, поэтому весь рисунок сдвинут на 10 влево — к середине.
   return (
-    <g>
-      <Shadow cx={102} cy={164} rx={88} />
-      <Paw p={p} x={24} y={157} rx={10} ry={5} />
+    <g transform="translate(-10 0)">
+      <Shadow cx={112} cy={164} rx={78} />
+      <Paw p={p} x={44} y={157} rx={10} ry={5} />
       <HalfEar p={p} {...farEar} />
       <Outlined fill={p.body} stroke={p.outline} draw={body} />
       <defs>
