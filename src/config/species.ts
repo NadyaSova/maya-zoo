@@ -60,6 +60,15 @@ const SPECIES_LIST = [
       { id: 'winter-white', title: 'Белая зимняя', rarity: 'rare' },
     ],
   },
+  {
+    id: 'wombat',
+    title: 'Вомбат',
+    size: 1.25,
+    colorings: [
+      { id: 'brown', title: 'Коричневый', rarity: 'common' },
+      { id: 'gray', title: 'Серый', rarity: 'common' },
+    ],
+  },
 ] as const satisfies readonly SpeciesConfig[];
 
 export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];
