@@ -1,17 +1,18 @@
 // Страница «На рассмотрении»: крупно только то, что сейчас правится. Общая галерея — gallery.html.
 // Только для разработки: npm run dev → http://localhost:5180/review.html. В сборку не попадает.
-// Сейчас: змея (шаг 10) и размеры видов друг относительно друга.
+// Сейчас: тигр (шаг 10) и размеры видов друг относительно друга.
 
 import { render } from 'preact';
 import { SPECIES } from '../config/species';
 import { Animal } from '../art/Animal';
 import { POSES, type Pose } from '../art/common';
+import { TigerV1 } from './tigerV1';
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
 /** Вид, который сейчас рисуется. */
-const subject = SPECIES.find((s) => s.id === 'snake')!;
+const subject = SPECIES.find((s) => s.id === 'tiger')!;
 /** Подпись здорового — по роду названия вида. */
-const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здорова', weasel: 'здорова', wombat: 'здоров', snake: 'здорова' };
+const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здорова', weasel: 'здорова', wombat: 'здоров', snake: 'здорова', tiger: 'здоров' };
 
 /** Высота строки «рядом на траве», px: столько занимает хомяк; остальные — в size раз больше. */
 const ROW = 150;
@@ -52,6 +53,24 @@ function Review() {
           </div>
         </section>
       ))}
+
+      <section>
+        <h2>Прошлый вариант тигра (src/dev/tigerV1.tsx)</h2>
+        <div class="r-row" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
+          {POSES.flatMap((pose) =>
+            [false, true].map((sick) => (
+              <figure key={`${pose}-${sick}`} class="r-cell">
+                <svg viewBox="0 0 200 200">
+                  <TigerV1 coloring="strawberry" pose={pose} sick={sick} />
+                </svg>
+                <figcaption>
+                  {POSE_TITLE[pose]}, {sick ? 'болеет' : 'здоров'}
+                </figcaption>
+              </figure>
+            )),
+          )}
+        </div>
+      </section>
 
       <section>
         <h2>Как в вольере: 70 px на траве</h2>

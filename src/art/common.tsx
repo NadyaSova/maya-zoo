@@ -58,16 +58,34 @@ export function Shadow({ cx, cy, rx }: { cx: number; cy: number; rx: number }) {
   return <ellipse cx={cx} cy={cy} rx={rx} ry={7} fill="#000000" opacity={0.12} />;
 }
 
-/** Лапка-овал; toes — две чёрточки пальчиков. */
-export function Paw({ x, y, rx, ry, toes, fill, line }: { x: number; y: number; rx: number; ry: number; toes?: boolean; fill: string; line: string }) {
+/** Лапка-овал; toes — две чёрточки пальчиков; width — толщина обводки. */
+export function Paw({
+  x,
+  y,
+  rx,
+  ry,
+  toes,
+  fill,
+  line,
+  width = 2.2,
+}: {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  toes?: boolean;
+  fill: string;
+  line: string;
+  width?: number;
+}) {
   return (
     <g>
-      <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={fill} stroke={line} stroke-width={2.2} />
+      <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={fill} stroke={line} stroke-width={width} />
       {toes && (
         <path
           d={`M${x - rx * 0.35} ${y - ry * 0.6} v${ry * 0.7} M${x + rx * 0.35} ${y - ry * 0.6} v${ry * 0.7}`}
           stroke={line}
-          stroke-width={1.6}
+          stroke-width={width * 0.73}
           stroke-linecap="round"
           opacity={0.6}
         />

@@ -93,6 +93,15 @@ const SPECIES_LIST = [
       { id: 'python-yellow', title: 'Жёлтый питон', rarity: 'very-rare' },
     ],
   },
+  {
+    id: 'tiger',
+    title: 'Тигр',
+    size: 1.5,
+    colorings: [
+      // Как настоящие клубничные (золотые) тигры: абрикосово-розоватый, бледные полосы цвета корицы.
+      { id: 'strawberry', title: 'Клубничный', rarity: 'common' },
+    ],
+  },
 ] as const satisfies readonly SpeciesConfig[];
 
 export type SpeciesId = (typeof SPECIES_LIST)[number]['id'];

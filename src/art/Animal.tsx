@@ -10,6 +10,7 @@ import type { ArtProps, Pose } from './common';
 import { Cat } from './cat';
 import { Hamster } from './hamster';
 import { Snake } from './snake';
+import { Tiger } from './tiger';
 import { Weasel } from './weasel';
 import { Wombat } from './wombat';
 
@@ -21,6 +22,7 @@ const ART: Record<SpeciesId, FunctionComponent<ArtProps>> = {
   weasel: Weasel,
   wombat: Wombat,
   snake: Snake,
+  tiger: Tiger,
 };
 
 export interface AnimalProps {
