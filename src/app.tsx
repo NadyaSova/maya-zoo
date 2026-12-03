@@ -1,4 +1,4 @@
-// Главный экран: вольер, кнопки заданий, аптечка, таймер, сцены награды и лечения, настройки.
+// Главный экран: вольер, кнопки заданий, аптечка, отмена награды, таймер, сцены награды и лечения, настройки.
 // Здесь живёт состояние зоопарка: загрузка, проверка пропущенных дней и закончившегося таймера,
 // сохранение после каждого изменения.
 //
@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { findTask, type TaskId } from './config/tasks';
 import * as clock from './logic/clock';
-import { completeTask, healAnimal, RuleError, timerEndsAt } from './logic/rules';
+import { completeTask, healAnimal, RuleError, timerEndsAt, undoableCompletion, undoLastReward } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
@@ -28,6 +28,7 @@ import { SettingsScreen } from './ui/SettingsScreen';
 import { playAdoptSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
+import { UndoButton } from './ui/UndoButton';
 import { useWakeLock } from './ui/wakeLock';
 
 /** Как часто проверять, не наступил ли новый день, пока приложение открыто. */
@@ -204,6 +205,19 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     }
   }
 
+  /** Отмена последней награды за задание без таймера: зверёк уходит из вольера или лекарство из аптечки. */
+  function onUndo() {
+    if (justClosed()) return;
+    setHealMode(false);
+    try {
+      void commit(undoLastReward(stateRef.current, clock.now()));
+    } catch (e) {
+      // Кнопки уже не должно быть; сюда попадаем только при гонке.
+      if (e instanceof RuleError) console.warn(e.message);
+      else throw e;
+    }
+  }
+
   function onCancelTimer() {
     void commit(cancelTimer(stateRef.current));
   }
@@ -326,6 +340,11 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   const shownMedicines = Math.max(0, state.medicines - scenes.filter((s) => s.type === 'medicine').length);
   const sickCount = state.animals.filter((a) => a.sick).length;
   const scene = scenes[0];
+  // Пока идёт сцена награды, отменять её нельзя: кнопка появится после сцены.
+  const undoable = scenes.length === 0 ? undoableCompletion(state) : null;
+  const undoWhat =
+    undoable &&
+    `${undoable.reward.kind === 'animal' ? 'новый зверёк' : 'лекарство'} за «${findTask(undoable.taskId)?.title ?? undoable.taskId}»`;
 
   // Лечить больше некого или нечем (например, состояние заменили из консоли) — выйти из режима лечения.
   useEffect(() => {
@@ -338,6 +357,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
       <TasksPanel state={state} now={now} onTask={onTask}>
         <MedkitButton count={shownMedicines} sick={sickCount} active={healMode} onPress={onMedkit} />
+        <UndoButton what={undoWhat} onUndo={onUndo} />
       </TasksPanel>
 
       <SettingsGear onOpen={onOpenSettings} />

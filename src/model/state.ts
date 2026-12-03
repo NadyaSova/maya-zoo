@@ -7,7 +7,7 @@ import type { ZooState } from './types';
  * Номер формата состояния. Повышается, когда меняется ZooState;
  * переход со старого номера описывается в storage/migrate.ts.
  */
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 
 export function createInitialState(now: number): ZooState {
   const today = dayKey(now);
@@ -21,6 +21,7 @@ export function createInitialState(now: number): ZooState {
     completions: [],
     sicknessEvents: [],
     healEvents: [],
+    undoEvents: [],
     activeTimer: null,
   };
 }

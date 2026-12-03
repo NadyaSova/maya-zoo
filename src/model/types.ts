@@ -44,6 +44,18 @@ export interface HealEvent {
   healedAt: number;
 }
 
+/** Отменённая награда за задание без таймера (SPEC.md, «Задания»). */
+export interface UndoEvent {
+  /** Выполнение, которое отменили; из completions оно удалено. */
+  completion: Completion;
+  undoneAt: number;
+  /**
+   * Сколько выполнений осталось после отмены. Отменить можно снова, только когда их стало больше:
+   * одна отмена на одну новую награду.
+   */
+  completionsLeft: number;
+}
+
 export interface ActiveTimer {
   taskId: TaskId;
   startedAt: number;
@@ -63,5 +75,6 @@ export interface ZooState {
   completions: Completion[];
   sicknessEvents: SicknessEvent[];
   healEvents: HealEvent[];
+  undoEvents: UndoEvent[];
   activeTimer: ActiveTimer | null;
 }

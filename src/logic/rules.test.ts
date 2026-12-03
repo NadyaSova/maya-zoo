@@ -6,7 +6,16 @@ import type { Animal, Completion, ZooState } from '../model/types';
 import { migrate } from '../storage/migrate';
 import { dayKey } from './days';
 import { createRng } from './rng';
-import { canComplete, completeTask, healAnimal, processMissedDays, rollColoring, RuleError } from './rules';
+import {
+  canComplete,
+  completeTask,
+  healAnimal,
+  processMissedDays,
+  rollColoring,
+  RuleError,
+  undoableCompletion,
+  undoLastReward,
+} from './rules';
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -419,5 +428,73 @@ describe('лечение', () => {
 
   it('нет такого зверька — ошибка', () => {
     expect(errorCode(() => healAnimal(zoo(0, { sick: 1, medicines: 1 }), 'nobody', now))).toBe('no-animal');
+  });
+});
+
+describe('отмена награды', () => {
+  const now = at(2026, 12, 2, 18);
+  const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed)).state;
+
+  it('зверёк за домашку уходит, выполнение удаляется и записывается в историю отмен', () => {
+    const before = zoo(2);
+    const after = frozen(homework(before));
+    const c = after.completions[0]!;
+    const s = undoLastReward(after, now + 5000);
+    expect(s.animals).toEqual(before.animals);
+    expect(s.completions).toEqual([]);
+    expect(s.undoEvents).toEqual([{ completion: c, undoneAt: now + 5000, completionsLeft: 0 }]);
+    expect(migrate(s)).toEqual(s);
+  });
+
+  it('лекарство за домашку уходит из аптечки', () => {
+    const after = homework(zoo(1, { sick: 2, medicines: 1 }));
+    expect(after.medicines).toBe(2);
+    const s = undoLastReward(after, now);
+    expect(s.medicines).toBe(1);
+    expect(s.animals).toEqual(after.animals);
+  });
+
+  it('только одна отмена: после неё отменить можно, лишь когда придёт новая награда', () => {
+    const twice = homework(homework(zoo(0)), now + 1000, 2);
+    const once = undoLastReward(twice, now + 2000);
+    expect(once.animals).toHaveLength(1);
+    expect(undoableCompletion(once)).toBeNull();
+    expect(errorCode(() => undoLastReward(once, now + 3000))).toBe('cannot-undo');
+
+    const again = homework(once, now + 4000, 3);
+    expect(undoableCompletion(again)).toBe(again.completions[1]);
+    expect(undoLastReward(again, now + 5000).animals).toEqual(once.animals);
+  });
+
+  it('за задание с таймером не отменяется', () => {
+    const s = completeTask(zoo(0), 'dishes', now, rng()).state;
+    expect(undoableCompletion(s)).toBeNull();
+    expect(errorCode(() => undoLastReward(s, now))).toBe('cannot-undo');
+  });
+
+  it('отменяется только последнее выполнение: после таймера домашку уже не отменить', () => {
+    const s = completeTask(homework(zoo(0)), 'shower', now + 1000, rng(2)).state;
+    expect(undoableCompletion(s)).toBeNull();
+  });
+
+  it('нечего отменять — пустая история', () => {
+    expect(undoableCompletion(zoo(3))).toBeNull();
+  });
+
+  it('потраченное лекарство не отменяется', () => {
+    const after = homework(zoo(0, { sick: 1 }));
+    expect(after.medicines).toBe(1);
+    expect(undoableCompletion(healAnimal(after, 'a100', now + 1000))).toBeNull();
+  });
+
+  it('зверёк, который успел заболеть, не отменяется — даже вылеченный', () => {
+    const after = homework(zoo(0));
+    const id = after.animals[0]!.id;
+    // Следующий день без душа и посуды: единственный здоровый зверёк — новый, он и заболеет.
+    const sick = processMissedDays(after, at(2026, 12, 3, 10), rng());
+    expect(sick.animals[0]).toMatchObject({ id, sick: true });
+    expect(undoableCompletion(sick)).toBeNull();
+    const healed = healAnimal({ ...sick, medicines: 1 }, id, at(2026, 12, 3, 11));
+    expect(undoableCompletion(healed)).toBeNull();
   });
 });

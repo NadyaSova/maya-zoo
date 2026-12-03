@@ -10,7 +10,7 @@ interface Props {
   state: ZooState;
   now: number;
   onTask: (taskId: TaskId) => void;
-  /** Что стоит в левом верхнем углу панели, над кнопками (аптечка). */
+  /** Что стоит над кнопками и под ними: аптечка в левом верхнем углу, кнопка отмены внизу. */
   children?: ComponentChildren;
 }
 

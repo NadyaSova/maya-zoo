@@ -32,6 +32,13 @@ function filledState(): ZooState {
       { day: '2026-12-02', taskId: 'shower', animalId: null },
     ],
     healEvents: [{ animalId: 'a1', healedAt: NOW + DAY_MS }],
+    undoEvents: [
+      {
+        completion: { id: 'c0', taskId: 'homework', day: '2026-12-01', completedAt: NOW - 1, reward: { kind: 'animal', animalId: 'a0' } },
+        undoneAt: NOW,
+        completionsLeft: 0,
+      },
+    ],
     activeTimer: { taskId: 'dishes', startedAt: NOW + 3 * DAY_MS, durationSec: 120 },
   };
 }
@@ -47,6 +54,7 @@ describe('начальное состояние', () => {
       completions: [],
       sicknessEvents: [],
       healEvents: [],
+      undoEvents: [],
       activeTimer: null,
     });
   });
@@ -140,6 +148,16 @@ describe('проверка состояния', () => {
     expect(broken({ completions: [{ ...c, reward: { kind: 'gold' } }] })).toThrow(StateError);
     expect(broken({ completions: [{ ...c, reward: { kind: 'animal' } }] })).toThrow(StateError);
     expect(broken({ sicknessEvents: [{ day: '2026-12-02', taskId: 'sleep', animalId: null }] })).toThrow(StateError);
+    const u = filledState().undoEvents[0]!;
+    expect(broken({ undoEvents: undefined })).toThrow(StateError);
+    expect(broken({ undoEvents: [{ ...u, completion: { ...u.completion, taskId: 'sleep' } }] })).toThrow(StateError);
+    expect(broken({ undoEvents: [{ ...u, completionsLeft: -1 }] })).toThrow(StateError);
+    expect(broken({ undoEvents: [{ ...u, undoneAt: 'вчера' }] })).toThrow(StateError);
+  });
+
+  it('формат 1 (до отмены наград) переводится в 2: история отмен пустая', () => {
+    const { undoEvents: _, ...v1 } = { ...filledState(), version: 1 };
+    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [] });
   });
 
   it('более новая версия — отдельная причина', () => {

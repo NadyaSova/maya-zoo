@@ -1,5 +1,5 @@
-// Правила зоопарка: пропуски и болезнь, награда, лечение. SPEC.md, разделы «Пропуски и болезнь»
-// и «Награда и лечение». Чистые функции: время (now) и случайность (rng) приходят параметрами,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение. SPEC.md, разделы «Задания»,
+// «Пропуски и болезнь» и «Награда и лечение». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
 import { RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig } from '../config/species';
@@ -11,7 +11,7 @@ import { pickFrom, pickWeighted, type Rng } from './rng';
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
 export class RuleError extends Error {
   constructor(
-    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine',
+    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo',
     message: string,
   ) {
     super(message);
@@ -126,6 +126,43 @@ export function completeTask(
       activeTimer: s.activeTimer?.taskId === taskId ? null : s.activeTimer,
     },
     reward,
+  };
+}
+
+/**
+ * Выполнение, награду за которое можно отменить, или null. Отменить можно только последнее выполнение,
+ * только задания без таймера и только один раз: после отмены — снова, лишь когда придёт новая награда.
+ * Зверька — пока он ни разу не болел (иначе на него ссылается история болезни); лекарство — пока
+ * в аптечке есть хоть одно.
+ */
+export function undoableCompletion(state: ZooState): Completion | null {
+  const last = state.completions[state.completions.length - 1];
+  if (!last) return null;
+  const lastUndo = state.undoEvents[state.undoEvents.length - 1];
+  if (lastUndo && state.completions.length <= lastUndo.completionsLeft) return null;
+  if (findTask(last.taskId)?.timerSec !== null) return null;
+  const reward = last.reward;
+  if (reward.kind === 'medicine') return state.medicines > 0 ? last : null;
+  if (!state.animals.some((a) => a.id === reward.animalId)) return null;
+  if (state.sicknessEvents.some((e) => e.animalId === reward.animalId)) return null;
+  return last;
+}
+
+/**
+ * Отмена последней награды (undoableCompletion): зверёк уходит из вольера или лекарство из аптечки,
+ * выполнение удаляется из истории и записывается в undoEvents.
+ */
+export function undoLastReward(state: ZooState, now: number): ZooState {
+  const completion = undoableCompletion(state);
+  if (!completion) throw new RuleError('cannot-undo', 'Отменять нечего');
+  const reward = completion.reward;
+  const completions = state.completions.slice(0, -1);
+  return {
+    ...state,
+    animals: reward.kind === 'animal' ? state.animals.filter((a) => a.id !== reward.animalId) : state.animals,
+    medicines: reward.kind === 'medicine' ? state.medicines - 1 : state.medicines,
+    completions,
+    undoEvents: [...state.undoEvents, { completion, undoneAt: now, completionsLeft: completions.length }],
   };
 }
 

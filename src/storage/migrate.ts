@@ -4,7 +4,17 @@
 import { findColoring, isSpeciesId } from '../config/species';
 import { isTaskId } from '../config/tasks';
 import { STATE_VERSION } from '../model/state';
-import type { ActiveTimer, Animal, Completion, DayKey, HealEvent, Reward, SicknessEvent, ZooState } from '../model/types';
+import type {
+  ActiveTimer,
+  Animal,
+  Completion,
+  DayKey,
+  HealEvent,
+  Reward,
+  SicknessEvent,
+  UndoEvent,
+  ZooState,
+} from '../model/types';
 
 /**
  * Состояние нельзя прочитать. reason: 'broken' — испорчено или чужое;
@@ -26,11 +36,11 @@ const NEWER = 'Данные сделаны в более новой версии
 
 type Raw = Record<string, unknown>;
 
-/**
- * Переходы между форматами: ключ — версия, функция переводит состояние в следующую версию.
- * Пример на будущее: 1: (s) => ({ ...s, version: 2, newField: [] }).
- */
-const MIGRATIONS: Record<number, (s: Raw) => Raw> = {};
+/** Переходы между форматами: ключ — версия, функция переводит состояние в следующую версию. */
+const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
+  // 2: отмена награды за задание без таймера — история отмен.
+  1: (s) => ({ ...s, version: 2, undoEvents: [] }),
+};
 
 export function migrate(raw: unknown): ZooState {
   if (!isObject(raw)) fail('не объект');
@@ -66,6 +76,7 @@ function checkState(s: Raw): ZooState {
     completions: list(s.completions, 'completions', checkCompletion),
     sicknessEvents: list(s.sicknessEvents, 'sicknessEvents', checkSicknessEvent),
     healEvents: list(s.healEvents, 'healEvents', checkHealEvent),
+    undoEvents: list(s.undoEvents, 'undoEvents', checkUndoEvent),
     activeTimer: s.activeTimer === null ? null : checkTimer(s.activeTimer),
   };
 }
@@ -116,6 +127,14 @@ function checkHealEvent(v: Raw, where: string): HealEvent {
   if (!isId(v.animalId)) fail(`${where}.animalId`);
   if (!isTime(v.healedAt)) fail(`${where}.healedAt`);
   return { animalId: v.animalId, healedAt: v.healedAt };
+}
+
+function checkUndoEvent(v: Raw, where: string): UndoEvent {
+  if (!isObject(v.completion)) fail(`${where}.completion`);
+  const completion = checkCompletion(v.completion, `${where}.completion`);
+  if (!isTime(v.undoneAt)) fail(`${where}.undoneAt`);
+  if (!Number.isInteger(v.completionsLeft) || (v.completionsLeft as number) < 0) fail(`${where}.completionsLeft`);
+  return { completion, undoneAt: v.undoneAt, completionsLeft: v.completionsLeft as number };
 }
 
 function checkTimer(v: unknown): ActiveTimer {

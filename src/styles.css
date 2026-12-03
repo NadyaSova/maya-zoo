@@ -181,7 +181,7 @@ body {
   justify-content: center;
   gap: var(--gap);
   position: relative;
-  padding: 152px var(--gap) var(--gap); /* сверху место под аптечку и шестерёнку */
+  padding: 152px var(--gap) 112px; /* сверху место под аптечку и шестерёнку, снизу — под кнопку отмены */
   background: var(--panel-bg);
   border-left: 4px solid var(--panel-border);
 }
@@ -540,16 +540,19 @@ body {
   transform: rotate(90deg);
 }
 
-.settings-ring {
+/* Кружок долгого нажатия (src/ui/hold.tsx) — у шестерёнки и у кнопки отмены.
+   Скорость заполнения задаёт HoldRing; отпустили — сбрасывается сразу, без перехода. */
+.hold-ring {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
   transform: rotate(-90deg); /* заполнение начинается сверху */
   pointer-events: none;
 }
 
-.settings-ring circle {
+.hold-ring circle {
   fill: none;
   stroke: #f0b44c;
   stroke-width: 8;
@@ -557,9 +560,46 @@ body {
   opacity: 0;
 }
 
-.settings-holding .settings-ring circle {
+.hold-ring.holding circle {
   opacity: 1;
-  transition: stroke-dashoffset 1s linear; /* как HOLD_MS; отпустили — сбрасывается сразу, без перехода */
+}
+
+/* Отмена последней награды (src/ui/UndoButton.tsx): внизу панели заданий, долгим нажатием.
+   Место занято всегда, даже когда кнопки не видно, — кнопки заданий не прыгают. */
+.undo-slot {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  width: 88px;
+  height: 88px;
+  transform: translateX(-50%);
+}
+
+.undo-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 4px solid var(--panel-border);
+  border-radius: 50%;
+  background: var(--btn-bg);
+  cursor: pointer;
+}
+
+.undo-icon {
+  font-size: 40px;
+  line-height: 1;
+  opacity: 0.7;
+  transition:
+    opacity 0.2s,
+    transform 1.5s linear;
+}
+
+.undo-btn.holding .undo-icon {
+  opacity: 1;
+  transform: rotate(-120deg);
 }
 
 /* Настройки (src/ui/SettingsScreen.tsx): на весь экран, календарь слева, плитки и копия посередине,
