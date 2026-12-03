@@ -6,7 +6,6 @@ import { render } from 'preact';
 import { SPECIES } from '../config/species';
 import { Animal } from '../art/Animal';
 import { POSES, type Pose } from '../art/common';
-import { TigerV1 } from './tigerV1';
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
 /** Вид, который сейчас рисуется. */
@@ -53,24 +52,6 @@ function Review() {
           </div>
         </section>
       ))}
-
-      <section>
-        <h2>Прошлый вариант тигра (src/dev/tigerV1.tsx)</h2>
-        <div class="r-row" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
-          {POSES.flatMap((pose) =>
-            [false, true].map((sick) => (
-              <figure key={`${pose}-${sick}`} class="r-cell">
-                <svg viewBox="0 0 200 200">
-                  <TigerV1 coloring="strawberry" pose={pose} sick={sick} />
-                </svg>
-                <figcaption>
-                  {POSE_TITLE[pose]}, {sick ? 'болеет' : 'здоров'}
-                </figcaption>
-              </figure>
-            )),
-          )}
-        </div>
-      </section>
 
       <section>
         <h2>Как в вольере: 70 px на траве</h2>
