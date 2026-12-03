@@ -4,7 +4,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
+import { POSES, type Pose } from '../art/common';
 import { Lawn } from '../art/lawn';
+import { ART_POINTS, poseDrop } from '../art/points';
 import { speciesGlides, speciesSize } from '../config/species';
 import type { Animal as ZooAnimal } from '../model/types';
 import { freeWanderTarget, HOME_GAP, layoutAnimals, type Box, type Field, type Gap, type Point, type Spot } from './layout';
@@ -18,10 +20,13 @@ const SICK_SLOW = 4;
  * Без этого 20 зверьков налезали друг на друга в среднем 2.4 пары, с этим — 0 (сравнивали на review.html).
  */
 const WALK_GAP: Gap = HOME_GAP;
+/** Сколько зверёк лежит или сидит клубочком после нажатия, прежде чем встать: REST_MIN + до REST_EXTRA секунд. */
+const REST_MIN = 6;
+const REST_EXTRA = 6;
 
 export interface EnclosureProps {
   animals: readonly ZooAnimal[];
-  /** Нажатие на зверька. Здоровый ещё и подпрыгивает сам. */
+  /** Нажатие на зверька. Здоровый ещё и сам подпрыгивает или меняет позу (стоит, лежит, клубочком). */
   onAnimalTap?: (animal: ZooAnimal) => void;
   /** Режим лечения: больные подсвечены и пульсируют, нажимаются целиком; остальное приглушено. */
   healMode?: boolean;
@@ -106,7 +111,12 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
   const [right, setRight] = useState(() => Math.random() < 0.5);
   const posRef = useRef(home);
   const walkEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const boxRef = useRef<HTMLDivElement>(null);
   const hopRef = useRef<HTMLDivElement>(null);
+  /** Поза после нажатия. Лёжа и клубочком зверёк отдыхает до restUntil, потом встаёт. */
+  const [pose, setPose] = useState<Pose>('stand');
+  const poseRef = useRef<Pose>('stand');
+  const restUntil = useRef(0);
   const haloRef = useRef<HTMLDivElement>(null);
   const wasHidden = useRef(hidden);
 
@@ -146,8 +156,19 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
     const slow = sick ? SICK_SLOW : 1;
     let next: ReturnType<typeof setTimeout>;
 
+    /** Встать: лёжа и клубочком не ходят. */
+    const standUp = () => {
+      restUntil.current = 0;
+      if (poseRef.current === 'stand') return;
+      poseRef.current = 'stand';
+      setPose('stand');
+    };
+    // Заболел — встаёт сразу: больного рисуем стоящим.
+    if (sick) standUp();
+
     /** Идёт в точку; возвращает, сколько секунд займёт дорога. */
     const goTo = (target: Point): number => {
+      standUp();
       const from = posRef.current;
       const sec = Math.max(0.6, Math.hypot(target.x - from.x, target.y - from.y) / SPEED) * slow;
       if (Math.abs(target.x - from.x) > 2) setRight(target.x > from.x);
@@ -162,6 +183,17 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
     };
 
     const step = () => {
+      const rest = restUntil.current - Date.now();
+      if (rest > 0) {
+        next = setTimeout(step, rest);
+        return;
+      }
+      if (poseRef.current !== 'stand') {
+        // Отдохнул — встаёт, а гулять пойдёт в следующий раз.
+        standUp();
+        next = setTimeout(step, (1 + Math.random() * 2) * slow * 1000);
+        return;
+      }
       let busy = 0;
       if (!sick && Math.random() < 0.2) setRight((r) => !r);
       else {
@@ -182,25 +214,61 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
     return () => clearTimeout(next);
   }, [home.x, home.y, radius, size, scale, sick, field.left, field.right, field.top, field.bottom]);
 
+  const side = size * scale;
+
+  /** Остановиться там, где зверёк сейчас (посреди прогулки — в точке, до которой он дошёл). */
+  const stopHere = () => {
+    const m = new DOMMatrix(getComputedStyle(boxRef.current!).transform);
+    const here = { x: m.m41 + side / 2, y: m.m42 + side };
+    clearTimeout(walkEnd.current);
+    posRef.current = here;
+    spots.set(animal.id, { ...here, s: scale });
+    setDuration(0);
+    setPos(here);
+    setWalking(false);
+  };
+
   const tap = () => {
     onTap?.(animal);
     if (sick) return;
+    if (Math.random() < 0.5) {
+      hopRef.current?.animate(
+        [
+          { transform: 'translateY(0) scale(1, 1)' },
+          { transform: 'translateY(0) scale(1.08, 0.9)', offset: 0.15 },
+          { transform: 'translateY(-24%) scale(0.95, 1.06)', offset: 0.45 },
+          { transform: 'translateY(0) scale(1.06, 0.92)', offset: 0.75 },
+          { transform: 'translateY(0) scale(1, 1)' },
+        ],
+        { duration: 520, easing: 'ease-out' },
+      );
+      return;
+    }
+    // Сменить позу: любая из двух других. Лёжа и клубочком не ходят — сначала остановиться.
+    const others = POSES.filter((p) => p !== poseRef.current);
+    const next = others[Math.floor(Math.random() * others.length)]!;
+    if (walking) stopHere();
+    poseRef.current = next;
+    setPose(next);
+    restUntil.current = next === 'stand' ? 0 : Date.now() + (REST_MIN + Math.random() * REST_EXTRA) * 1000;
     hopRef.current?.animate(
       [
-        { transform: 'translateY(0) scale(1, 1)' },
-        { transform: 'translateY(0) scale(1.08, 0.9)', offset: 0.15 },
-        { transform: 'translateY(-24%) scale(0.95, 1.06)', offset: 0.45 },
-        { transform: 'translateY(0) scale(1.06, 0.92)', offset: 0.75 },
-        { transform: 'translateY(0) scale(1, 1)' },
+        { transform: 'scale(1, 1)' },
+        { transform: 'scale(1.1, 0.88)', offset: 0.35 },
+        { transform: 'scale(0.97, 1.04)', offset: 0.7 },
+        { transform: 'scale(1, 1)' },
       ],
-      { duration: 520, easing: 'ease-out' },
+      { duration: 360, easing: 'ease-out' },
     );
   };
 
-  const side = size * scale;
   const gait = walking ? ` zoo-walk${sick ? ' zoo-walk-slow' : ''}${speciesGlides(animal.species) ? ' zoo-glide' : ''}` : '';
+  // Больного рисуем стоящим: лежит и клубочком он только здоровый.
+  const shown: Pose = sick ? 'stand' : pose;
+  const drop = poseDrop(ART_POINTS[animal.species], shown);
   return (
     <div
+      ref={boxRef}
       class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}`}
       style={{
         width: `${side}px`,
@@ -215,7 +283,9 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
       <div ref={hopRef} class="zoo-part">
         <div class={right ? 'zoo-part zoo-face zoo-face-right' : 'zoo-part zoo-face'}>
           <div class={`zoo-part${gait}`}>
-            <Animal species={animal.species} coloring={animal.coloring} sick={sick} pose="stand" />
+            <div class="zoo-part" style={drop ? { transform: `translateY(${drop / 2}%)` } : undefined}>
+              <Animal species={animal.species} coloring={animal.coloring} sick={sick} pose={shown} />
+            </div>
           </div>
         </div>
       </div>

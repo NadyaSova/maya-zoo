@@ -5,6 +5,7 @@ import { Fragment, render } from 'preact';
 import { RARITY_WEIGHT, SPECIES } from '../config/species';
 import { Animal } from '../art/Animal';
 import { POSES, type Pose } from '../art/common';
+import { ART_POINTS, poseDrop } from '../art/points';
 import { addTestAnimals, makeSick } from '../logic/debug';
 import { createRng } from '../logic/rng';
 import { createInitialState } from '../model/state';
@@ -73,8 +74,31 @@ function Gallery() {
       </section>
 
       <section>
+        <h2>Позы на траве, как в вольере</h2>
+        <p class="g-muted">
+          Зверёк стоит по лапам стоящего (линия); лежачий и клубочек опущены на poseDrop из src/art/points.ts. Нижний край
+          каждой позы должен лежать на линии.
+        </p>
+        <div class="g-ground">
+          {SPECIES.flatMap((s) =>
+            POSES.map((pose) => (
+              <div key={`${s.id}-${pose}`} class="g-ground-cell">
+                <div style={{ height: '100%', transform: `translateY(${poseDrop(ART_POINTS[s.id], pose) / 2}%)` }}>
+                  <Animal species={s.id} coloring={s.colorings[0]!.id} pose={pose} />
+                </div>
+                <div class="g-ground-line" style={{ top: `${(ART_POINTS[s.id].standBottom / 200) * 100}%` }} />
+              </div>
+            )),
+          )}
+        </div>
+      </section>
+
+      <section>
         <h2>Вольер: 5, 10, 20 зверьков</h2>
-        <p class="g-muted">Размер как на планшете 1280×800 (вольер 960×800). Каждый пятый болеет. Зверьки бродят, нажатие — прыжок.</p>
+        <p class="g-muted">
+          Размер как на планшете 1280×800 (вольер 960×800). Каждый пятый болеет. Зверьки бродят; нажатие на здорового — прыжок
+          или другая поза.
+        </p>
         {CROWDS.map(({ n, animals }) => (
           <figure key={n} class="g-zoo">
             <figcaption>
@@ -109,6 +133,10 @@ style.textContent = `
   .g-cell figcaption { font-size: 12px; color: #9a8467; }
   .g-lawn { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; border-radius: 16px; background: linear-gradient(180deg, #a8dc8c, #7cc46a); }
   .g-small { width: 70px; height: 70px; }
+  .g-ground { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 8px 16px; border-radius: 16px; background: #a8dc8c; }
+  .g-ground-cell { position: relative; width: 120px; height: 120px; }
+  .g-ground-cell svg { display: block; width: 100%; height: 100%; }
+  .g-ground-line { position: absolute; left: 0; right: 0; border-top: 1px solid #c0392b; }
   .g-zoo { margin: 0 0 24px; }
   .g-zoo figcaption { font-weight: 700; margin: 0 0 6px; }
   .g-zoo-box { display: grid; width: 960px; height: 800px; max-width: 100%; border-radius: 16px; overflow: hidden; }
