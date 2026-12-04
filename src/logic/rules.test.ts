@@ -7,9 +7,11 @@ import { migrate } from '../storage/migrate';
 import { dayKey } from './days';
 import { createRng } from './rng';
 import {
+  allowedSpecies,
   canComplete,
   completeTask,
   healAnimal,
+  MAX_SPECIES_GAP,
   processMissedDays,
   rollColoring,
   RuleError,
@@ -310,6 +312,36 @@ describe('награда', () => {
     }
     expect([...counts.keys()].sort()).toEqual(SPECIES.map((s) => s.id).sort());
     for (const c of counts.values()) expect(Math.abs(c / n - 1 / SPECIES.length)).toBeLessThan(0.04);
+  });
+
+  it('2 вомбата и нет тигра → третьего вомбата не дают', () => {
+    const animals = [animal(1, { species: 'wombat' }), animal(2, { species: 'wombat' })];
+    const ids = allowedSpecies(animals).map((s) => s.id);
+    expect(ids).not.toContain('wombat');
+    expect(ids).toContain('tiger');
+  });
+
+  it('всех видов по одному: третьего вомбата дают, четвёртого — нет', () => {
+    const one = SPECIES.map((s, i) => animal(i, { species: s.id }));
+    const twoWombats = [...one, animal(50, { species: 'wombat' })];
+    expect(allowedSpecies(twoWombats).map((s) => s.id)).toContain('wombat');
+    const threeWombats = [...twoWombats, animal(51, { species: 'wombat' })];
+    expect(allowedSpecies(threeWombats).map((s) => s.id)).not.toContain('wombat');
+  });
+
+  it('больные зверьки тоже считаются', () => {
+    const animals = [animal(1, { species: 'cat', sick: true }), animal(2, { species: 'cat', sick: true })];
+    expect(allowedSpecies(animals).map((s) => s.id)).not.toContain('cat');
+  });
+
+  it(`разница между видами не больше ${MAX_SPECIES_GAP}, сколько бы зверьков ни пришло`, () => {
+    let s = zoo(0);
+    const r = rng(5);
+    for (let i = 0; i < 200; i++) {
+      s = completeTask(s, 'homework', today, r).state;
+      const counts = SPECIES.map((sp) => s.animals.filter((a) => a.species === sp.id).length);
+      expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(MAX_SPECIES_GAP);
+    }
   });
 
   it('id зверьков и выполнений не повторяются', () => {

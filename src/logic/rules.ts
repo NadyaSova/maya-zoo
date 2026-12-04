@@ -189,9 +189,25 @@ export function rollColoring(species: SpeciesConfig, rng: Rng): ColoringConfig {
   return pickWeighted(species.colorings, (c) => RARITY_WEIGHT[c.rarity], rng);
 }
 
-/** Новый здоровый зверёк: вид равновероятно, раскраска по весам, случайное место в вольере. */
+/** Наибольшая разница в числе зверьков между самым частым и самым редким видом. */
+export const MAX_SPECIES_GAP = 2;
+
+/**
+ * Виды, из которых можно выбрать нового зверька: после добавления зверьков этого вида будет
+ * не больше, чем зверьков самого редкого вида плюс MAX_SPECIES_GAP. Считаются все зверьки, и больные тоже.
+ * Самый редкий вид разрешён всегда, поэтому список не бывает пустым.
+ */
+export function allowedSpecies(animals: readonly Animal[]): (typeof SPECIES)[number][] {
+  const counts = new Map<string, number>();
+  for (const a of animals) counts.set(a.species, (counts.get(a.species) ?? 0) + 1);
+  const count = (s: (typeof SPECIES)[number]) => counts.get(s.id) ?? 0;
+  const min = Math.min(...SPECIES.map(count));
+  return SPECIES.filter((s) => count(s) + 1 - min <= MAX_SPECIES_GAP);
+}
+
+/** Новый здоровый зверёк: вид равновероятно из разрешённых (allowedSpecies), раскраска по весам, случайное место в вольере. */
 function newAnimal(state: ZooState, now: number, rng: Rng): Animal {
-  const species = pickFrom(SPECIES, rng);
+  const species = pickFrom(allowedSpecies(state.animals), rng);
   return {
     id: newId('a', now, rng, new Set(state.animals.map((a) => a.id))),
     species: species.id,

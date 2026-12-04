@@ -2,19 +2,18 @@
 // sicknessEvents) не меняется, чтобы статистика не показывала выдуманных выполнений и пропусков.
 // Используется из консоли (window.mayaZoo) и из отладочной панели (src/ui/DebugPanel.tsx).
 
-import { SPECIES } from '../config/species';
 import type { Animal, ZooState } from '../model/types';
 import { dayKey } from './days';
 import { pickFrom, type Rng } from './rng';
-import { rollColoring } from './rules';
+import { allowedSpecies, rollColoring } from './rules';
 
-/** Добавляет n здоровых зверьков: вид равновероятно, раскраска по весам, случайное место. */
+/** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies), раскраска по весам, случайное место. */
 export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
   checkCount(n);
   const taken = new Set(state.animals.map((a) => a.id));
   const added: Animal[] = [];
   for (let i = 0; i < n; i++) {
-    const species = pickFrom(SPECIES, rng);
+    const species = pickFrom(allowedSpecies([...state.animals, ...added]), rng);
     let id: string;
     do id = `test-${now.toString(36)}-${Math.floor(rng() * 36 ** 6).toString(36)}`;
     while (taken.has(id));
