@@ -355,10 +355,13 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     <main class={healMode ? 'screen healing' : 'screen'} onPointerDown={onScreenPointerDown}>
       <Enclosure animals={state.animals} onAnimalTap={onAnimalTap} healMode={healMode} hiddenIds={hiddenIds} />
 
-      <TasksPanel state={state} now={now} onTask={onTask}>
-        <MedkitButton count={shownMedicines} sick={sickCount} active={healMode} onPress={onMedkit} />
-        <UndoButton what={undoWhat} onUndo={onUndo} />
-      </TasksPanel>
+      <TasksPanel
+        state={state}
+        now={now}
+        onTask={onTask}
+        top={<MedkitButton count={shownMedicines} sick={sickCount} active={healMode} onPress={onMedkit} />}
+        bottom={<UndoButton what={undoWhat} onUndo={onUndo} />}
+      />
 
       <SettingsGear onOpen={onOpenSettings} />
 

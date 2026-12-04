@@ -12,7 +12,7 @@
 //   node scripts/check-page.mjs "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" http://localhost:4175/ 3000 1 "document.querySelector('button').click()"
 //
 // Снимок экрана: переменная окружения SCREENSHOT=<путь к .png>. Тогда окно — как у планшета в альбомной ориентации (1280×800),
-// снимок делается в конце, после действия и перезагрузок. SHOT_ACTION=<JS> — выполнить перед самым снимком
+// снимок делается в конце, после действия и перезагрузок. Другой размер окна — SCREEN=<ширина>x<высота>, например 960x560. SHOT_ACTION=<JS> — выполнить перед самым снимком
 // (например, открыть экран). Если действие возвращает промис (async-функция), скрипт ждёт его.
 //
 // Почему не --dump-dom: он снимает страницу сразу после загрузки и не ждёт асинхронного открытия IndexedDB.
@@ -116,7 +116,8 @@ try {
   await send('Page.enable');
   const screenshot = process.env.SCREENSHOT;
   if (screenshot) {
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1.5, mobile: true });
+    const [width, height] = (process.env.SCREEN ?? '1280x800').split('x').map(Number);
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile: true });
   }
   await send('Page.navigate', { url });
   await sleep(Number(waitMs));

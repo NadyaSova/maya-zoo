@@ -83,6 +83,11 @@ export function DebugPanel({ state, onClock, onChange, onReplace, onLeave }: Pro
           <span class="debug-dim">
             {clock.offsetText(offset)} · 🐹 {state.animals.length} · 🤒 {sick} · 💊 {state.medicines}
           </span>
+          {/* Размер экрана в точках CSS и плотность: чтобы подогнать раскладку под планшет.
+              Обновляется вместе с часами, раз в секунду. */}
+          <span class="debug-dim">
+            экран {window.innerWidth}×{window.innerHeight} · ×{Math.round(window.devicePixelRatio * 100) / 100}
+          </span>
         </button>
         {open && (
           <div class="debug-actions">
