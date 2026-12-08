@@ -7,10 +7,12 @@ import { migrate } from '../storage/migrate';
 import { dayKey } from './days';
 import { createRng } from './rng';
 import {
+  allowedCommonColorings,
   allowedSpecies,
   canComplete,
   completeTask,
   healAnimal,
+  MAX_COLORING_GAP,
   MAX_SPECIES_GAP,
   processMissedDays,
   rollColoring,
@@ -383,39 +385,81 @@ describe('награда', () => {
 
 describe('раскраска', () => {
   const hamster = findSpecies('hamster')!;
+  const snake = findSpecies('snake')!;
+  const snakes = (...colorings: string[]) => colorings.map((coloring, i) => animal(200 + i, { species: 'snake', coloring }));
 
-  it('по весам 10 : 10 : 2', () => {
-    // Сумма весов 22: [0, 10) — рыжий, [10, 20) — белый, [20, 22) — серый треугольник.
-    expect(rollColoring(hamster, () => 0).id).toBe('ginger');
-    expect(rollColoring(hamster, () => 9.9 / 22).id).toBe('ginger');
-    expect(rollColoring(hamster, () => 10 / 22).id).toBe('white');
-    expect(rollColoring(hamster, () => 19.9 / 22).id).toBe('white');
-    expect(rollColoring(hamster, () => 20 / 22).id).toBe('gray-triangle');
-    expect(rollColoring(hamster, () => 0.999999).id).toBe('gray-triangle');
+  it('редкость по весам 6 : 6 : 2, обычная — заново из разрешённых', () => {
+    // Сумма весов 14: [0, 12) — обычная, [12, 14) — серый треугольник.
+    // Обычная выбирается вторым числом из двух равновероятных: < 0.5 — рыжий, иначе белый.
+    expect(rollColoring(hamster, [], () => 0).id).toBe('ginger');
+    expect(rollColoring(hamster, [], () => 11.9 / 14).id).toBe('white');
+    expect(rollColoring(hamster, [], () => 12 / 14).id).toBe('gray-triangle');
+    expect(rollColoring(hamster, [], () => 0.999999).id).toBe('gray-triangle');
   });
 
-  it('редкая выпадает примерно в 1 случае из 11', () => {
+  it('редкая выпадает примерно в 1 случае из 7 (из пары «обычная + редкая» — 1 из 4)', () => {
     const r = rng(42);
-    const n = 22_000;
+    const n = 21_000;
     let rare = 0;
-    for (let i = 0; i < n; i++) if (rollColoring(hamster, r).rarity === 'rare') rare++;
-    expect(rare / n).toBeGreaterThan(0.08);
-    expect(rare / n).toBeLessThan(0.1);
+    for (let i = 0; i < n; i++) if (rollColoring(hamster, [], r).rarity === 'rare') rare++;
+    expect(rare / n).toBeGreaterThan(0.13);
+    expect(rare / n).toBeLessThan(0.155);
   });
 
-  it('очень редкая выпадает вдвое реже редкой: жёлтый питон — 1 из 33, коралловая — 2 из 33', () => {
-    const snake = findSpecies('snake')!;
+  it('очень редкая выпадает вдвое реже редкой: жёлтый питон — 1 из 21, коралловая — 2 из 21', () => {
     const r = rng(7);
-    const n = 33_000;
+    const n = 21_000;
     const count = { 'python-yellow': 0, 'coral-striped': 0 } as Record<string, number>;
     for (let i = 0; i < n; i++) {
-      const id = rollColoring(snake, r).id;
+      const id = rollColoring(snake, [], r).id;
       if (id in count) count[id]!++;
     }
-    expect(count['python-yellow']! / n).toBeGreaterThan(0.026);
-    expect(count['python-yellow']! / n).toBeLessThan(0.035);
-    expect(count['coral-striped']! / n).toBeGreaterThan(0.055);
-    expect(count['coral-striped']! / n).toBeLessThan(0.066);
+    expect(count['python-yellow']! / n).toBeGreaterThan(0.042);
+    expect(count['python-yellow']! / n).toBeLessThan(0.053);
+    expect(count['coral-striped']! / n).toBeGreaterThan(0.088);
+    expect(count['coral-striped']! / n).toBeLessThan(0.103);
+  });
+
+  it('2 жёлтые змеи и нет зелёной → третью жёлтую не дают', () => {
+    const ids = allowedCommonColorings(snake, snakes('yellow', 'yellow')).map((c) => c.id);
+    expect(ids).not.toContain('yellow');
+    expect(ids).toEqual(['green', 'python-brown']);
+  });
+
+  it('1 зелёная и 2 жёлтые змеи → третью жёлтую дают', () => {
+    const ids = allowedCommonColorings(snake, snakes('green', 'yellow', 'yellow', 'python-brown')).map((c) => c.id);
+    expect(ids).toContain('yellow');
+  });
+
+  it('редкие раскраски не считаются и всегда возможны', () => {
+    const animals = snakes('yellow', 'yellow', 'coral-striped', 'coral-striped', 'coral-striped');
+    expect(allowedCommonColorings(snake, animals).map((c) => c.id)).toEqual(['green', 'python-brown']);
+    expect(rollColoring(snake, animals, () => 12 / 21).id).toBe('coral-striped');
+  });
+
+  it('считаются только зверьки этого вида: коричневые ласки не мешают коричневым вомбатам', () => {
+    const wombat = findSpecies('wombat')!;
+    const weasels = [1, 2, 3].map((i) => animal(i, { species: 'weasel', coloring: 'brown' }));
+    expect(allowedCommonColorings(wombat, weasels).map((c) => c.id)).toEqual(['brown', 'gray']);
+  });
+
+  it('больные зверьки тоже считаются', () => {
+    const animals = snakes('yellow', 'yellow').map((a) => ({ ...a, sick: true }));
+    expect(allowedCommonColorings(snake, animals).map((c) => c.id)).not.toContain('yellow');
+  });
+
+  it(`разница между обычными раскрасками вида не больше ${MAX_COLORING_GAP}, сколько бы зверьков ни пришло`, () => {
+    const today = at(2026, 12, 1, 18);
+    let s = zoo(0);
+    const r = rng(9);
+    for (let i = 0; i < 300; i++) {
+      s = completeTask(s, 'homework', today, r).state;
+      for (const sp of SPECIES) {
+        const common = sp.colorings.filter((c) => c.rarity === 'common');
+        const counts = common.map((c) => s.animals.filter((a) => a.species === sp.id && a.coloring === c.id).length);
+        expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(MAX_COLORING_GAP);
+      }
+    }
   });
 });
 

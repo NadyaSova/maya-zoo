@@ -5,8 +5,12 @@
 /** very-rare — ещё реже редкой (жёлтый питон). */
 export type Rarity = 'common' | 'rare' | 'very-rare';
 
-/** Вес раскраски при выборе нового зверька: обычная выпадает в 5 раз чаще редкой, очень редкая — вдвое реже редкой. */
-export const RARITY_WEIGHT: Record<Rarity, number> = { common: 10, rare: 2, 'very-rare': 1 };
+/**
+ * Вес раскраски при выборе нового зверька: обычная выпадает в 3 раза чаще редкой (из пары «обычная + редкая»
+ * редкая — 1 случай из 4), очень редкая — вдвое реже редкой. Какая из обычных — решает ровное распределение
+ * раскрасок (rollColoring в src/logic/rules.ts).
+ */
+export const RARITY_WEIGHT: Record<Rarity, number> = { common: 6, rare: 2, 'very-rare': 1 };
 
 /** Редкая или очень редкая: в сцене «Новый друг» звёздочка и «Редкий!». */
 export function isRare(rarity: Rarity | undefined): boolean {

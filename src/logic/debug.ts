@@ -7,13 +7,14 @@ import { dayKey } from './days';
 import { pickFrom, type Rng } from './rng';
 import { allowedSpecies, rollColoring } from './rules';
 
-/** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies), раскраска по весам, случайное место. */
+/** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies, rollColoring), случайное место. */
 export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
   checkCount(n);
   const taken = new Set(state.animals.map((a) => a.id));
   const added: Animal[] = [];
   for (let i = 0; i < n; i++) {
-    const species = pickFrom(allowedSpecies([...state.animals, ...added]), rng);
+    const all = [...state.animals, ...added];
+    const species = pickFrom(allowedSpecies(all), rng);
     let id: string;
     do id = `test-${now.toString(36)}-${Math.floor(rng() * 36 ** 6).toString(36)}`;
     while (taken.has(id));
@@ -21,7 +22,7 @@ export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng
     added.push({
       id,
       species: species.id,
-      coloring: rollColoring(species, rng).id,
+      coloring: rollColoring(species, all, rng).id,
       createdAt: now,
       sick: false,
       sickSince: null,

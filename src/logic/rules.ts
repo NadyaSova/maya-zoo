@@ -186,9 +186,34 @@ export function healAnimal(state: ZooState, animalId: string, now: number): ZooS
   };
 }
 
-/** Раскраска нового зверька по весам редкости: обычная — 10, редкая — 2. */
-export function rollColoring(species: SpeciesConfig, rng: Rng): ColoringConfig {
-  return pickWeighted(species.colorings, (c) => RARITY_WEIGHT[c.rarity], rng);
+/**
+ * Раскраска нового зверька. Сначала по весам редкости (RARITY_WEIGHT) — это решает, редкая выйдет или обычная.
+ * Редкие и очень редкие так и остаются случайными. Если вышла обычная, она выбирается заново, равновероятно
+ * из разрешённых (allowedCommonColorings): так шанс редкой не зависит от того, сколько обычных уже есть.
+ * animals — все зверьки вольера, нужен ли вид — функция отберёт сама.
+ */
+export function rollColoring(species: SpeciesConfig, animals: readonly Animal[], rng: Rng): ColoringConfig {
+  const rolled = pickWeighted(species.colorings, (c) => RARITY_WEIGHT[c.rarity], rng);
+  if (rolled.rarity !== 'common') return rolled;
+  return pickFrom(allowedCommonColorings(species, animals), rng);
+}
+
+/** Наибольшая разница в числе зверьков одного вида между самой частой и самой редкой обычной раскраской. */
+export const MAX_COLORING_GAP = 2;
+
+/**
+ * Обычные раскраски вида, которые можно дать новому зверьку: после добавления зверьков этого вида
+ * с этой раскраской будет не больше, чем с самой редкой обычной раскраской плюс MAX_COLORING_GAP.
+ * Считаются все зверьки этого вида, и больные тоже; редкие раскраски не считаются и не ограничиваются.
+ * Самая редкая обычная раскраска разрешена всегда, поэтому список не бывает пустым, если у вида есть обычные.
+ */
+export function allowedCommonColorings(species: SpeciesConfig, animals: readonly Animal[]): ColoringConfig[] {
+  const common = species.colorings.filter((c) => c.rarity === 'common');
+  const counts = new Map<string, number>();
+  for (const a of animals) if (a.species === species.id) counts.set(a.coloring, (counts.get(a.coloring) ?? 0) + 1);
+  const count = (c: ColoringConfig) => counts.get(c.id) ?? 0;
+  const min = Math.min(...common.map(count));
+  return common.filter((c) => count(c) + 1 - min <= MAX_COLORING_GAP);
 }
 
 /** Наибольшая разница в числе зверьков между самым частым и самым редким видом. */
@@ -209,14 +234,14 @@ export function allowedSpecies(animals: readonly Animal[]): (typeof SPECIES)[num
 
 /**
  * Новый здоровый зверёк: вид — onlySpecies или равновероятно из разрешённых (allowedSpecies),
- * раскраска по весам, случайное место в вольере.
+ * раскраска — rollColoring, случайное место в вольере.
  */
 function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesId | null): Animal {
   const species = (onlySpecies && findSpecies(onlySpecies)) || pickFrom(allowedSpecies(state.animals), rng);
   return {
     id: newId('a', now, rng, new Set(state.animals.map((a) => a.id))),
     species: species.id,
-    coloring: rollColoring(species, rng).id,
+    coloring: rollColoring(species, state.animals, rng).id,
     createdAt: now,
     sick: false,
     sickSince: null,
