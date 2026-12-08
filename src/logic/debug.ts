@@ -5,7 +5,7 @@
 import type { Animal, ZooState } from '../model/types';
 import { dayKey } from './days';
 import { pickFrom, type Rng } from './rng';
-import { allowedSpecies, rollColoring } from './rules';
+import { allowedSpecies, rollColoring, WALK_MODE_MS } from './rules';
 
 /** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies, rollColoring), случайное место. */
 export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
@@ -54,6 +54,11 @@ export function makeSick(state: ZooState, n: number, now: number, rng: Rng): Zoo
 export function addMedicine(state: ZooState, n: number): ZooState {
   checkCount(n);
   return { ...state, medicines: state.medicines + n };
+}
+
+/** Включает режим прогулки на час от now, без награды. */
+export function startWalkMode(state: ZooState, now: number): ZooState {
+  return { ...state, walkMode: { until: now + WALK_MODE_MS, completionId: null, bonus: false } };
 }
 
 function checkCount(n: number): void {

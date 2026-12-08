@@ -40,6 +40,8 @@ function filledState(): ZooState {
       },
     ],
     activeTimer: { taskId: 'dishes', startedAt: NOW + 3 * DAY_MS, durationSec: 120 },
+    walkMode: { until: NOW + 3600_000, completionId: 'c1', bonus: true },
+    walkBonus: false,
   };
 }
 
@@ -56,6 +58,8 @@ describe('начальное состояние', () => {
       healEvents: [],
       undoEvents: [],
       activeTimer: null,
+      walkMode: null,
+      walkBonus: false,
     });
   });
 
@@ -155,9 +159,24 @@ describe('проверка состояния', () => {
     expect(broken({ undoEvents: [{ ...u, undoneAt: 'вчера' }] })).toThrow(StateError);
   });
 
-  it('формат 1 (до отмены наград) переводится в 2: история отмен пустая', () => {
-    const { undoEvents: _, ...v1 } = { ...filledState(), version: 1 };
-    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [] });
+  it('режим прогулки с неверными полями отклоняется', () => {
+    const w = filledState().walkMode!;
+    expect(broken({ walkBonus: undefined })).toThrow(StateError);
+    expect(broken({ walkMode: undefined })).toThrow(StateError);
+    expect(broken({ walkMode: { ...w, until: 'потом' } })).toThrow(StateError);
+    expect(broken({ walkMode: { ...w, completionId: '' } })).toThrow(StateError);
+    expect(broken({ walkMode: { ...w, bonus: 1 } })).toThrow(StateError);
+    expect(migrate({ ...filledState(), walkMode: { ...w, completionId: null } }).walkMode?.completionId).toBeNull();
+  });
+
+  it('формат 1 (до отмены наград) переводится в 3: история отмен пустая, режима прогулки нет, подарок есть', () => {
+    const { undoEvents: _, walkMode: _w, walkBonus: _b, ...v1 } = { ...filledState(), version: 1 };
+    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true });
+  });
+
+  it('формат 2 (до режима прогулки) переводится в 3: режима нет, следующий зверёк его включит', () => {
+    const { walkMode: _w, walkBonus: _b, ...v2 } = { ...filledState(), version: 2 };
+    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true });
   });
 
   it('более новая версия — отдельная причина', () => {

@@ -14,11 +14,13 @@ import {
   healAnimal,
   MAX_COLORING_GAP,
   MAX_SPECIES_GAP,
+  moveAnimal,
   processMissedDays,
   rollColoring,
   RuleError,
   undoableCompletion,
   undoLastReward,
+  walkModeOn,
 } from './rules';
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
@@ -601,5 +603,109 @@ describe('отмена награды', () => {
     expect(undoableCompletion(sick)).toBeNull();
     const healed = healAnimal({ ...sick, medicines: 1 }, id, at(2026, 12, 3, 11));
     expect(undoableCompletion(healed)).toBeNull();
+  });
+});
+
+describe('режим прогулки', () => {
+  const now = at(2026, 12, 2, 18);
+  const HOUR = 3_600_000;
+  const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed)).state;
+
+  it('19-й → 20-й зверёк включает режим на час, 20-й → 21-й — нет', () => {
+    const s = homework(zoo(19));
+    expect(s.walkMode).toEqual({ until: now + HOUR, completionId: s.completions[0]!.id, bonus: false });
+    expect(walkModeOn(s, now)).toBe(true);
+    expect(walkModeOn(s, now + HOUR - 1)).toBe(true);
+    expect(walkModeOn(s, now + HOUR)).toBe(false);
+    expect(homework(zoo(20)).walkMode).toBeNull();
+    expect(homework(zoo(18)).walkMode).toBeNull();
+    expect(walkModeOn(zoo(20), now)).toBe(false);
+  });
+
+  it('10-й, 30-й — тоже; больные считаются', () => {
+    expect(homework(zoo(9)).walkMode).not.toBeNull();
+    expect(homework(zoo(20, { sick: 9, medicines: 9 })).walkMode).not.toBeNull();
+  });
+
+  it('лекарство режим не включает, даже если зверьков кратно 10', () => {
+    const s = homework(zoo(10, { sick: 10 }));
+    expect(s.medicines).toBe(1);
+    expect(s.walkMode).toBeNull();
+  });
+
+  it('за хомяка (таймер) — тоже: час от окончания таймера', () => {
+    const end = at(2026, 12, 8, 19);
+    const s = completeTask(zoo(29), 'hamster', end, rng()).state;
+    expect(s.walkMode?.until).toBe(end + HOUR);
+  });
+
+  /** Подарок действует с 09.12.2026; пропуски до 08.12 уже обработаны, чтобы никто не заболел. */
+  const gifted = (healthy: number, opts: { sick?: number } = {}): ZooState => ({
+    ...zoo(healthy, opts),
+    lastProcessedDay: '2026-12-08',
+    walkBonus: true,
+  });
+  const giftDay = at(2026, 12, 9, 18);
+
+  it('разовый подарок: зверёк с 09.12 включает режим при любом числе зверьков, второй раз — нет', () => {
+    const first = homework(gifted(15), giftDay);
+    expect(first.walkMode).toMatchObject({ until: giftDay + HOUR, bonus: true });
+    expect(first.walkBonus).toBe(false);
+    const second = homework(first, giftDay + 1000, 2);
+    expect(second.walkMode).toEqual(first.walkMode);
+  });
+
+  it('до 09.12 подарок не действует: 08.12 и 09.12 в 03:59 — ещё нет, в 04:00 — да', () => {
+    for (const t of [at(2026, 12, 8, 20), at(2026, 12, 9, 3, 59)]) {
+      const s = homework(gifted(15), t);
+      expect(s.walkMode).toBeNull();
+      expect(s.walkBonus).toBe(true);
+    }
+    expect(homework(gifted(15), at(2026, 12, 9, 4)).walkMode).toMatchObject({ bonus: true });
+  });
+
+  it('20-й до 09.12 включает режим, но подарок не тратит', () => {
+    const s = homework(gifted(19), at(2026, 12, 8, 20));
+    expect(s.walkMode).toMatchObject({ bonus: false });
+    expect(s.walkBonus).toBe(true);
+  });
+
+  it('подарок не тратится на лекарство', () => {
+    const s = homework(gifted(15, { sick: 2 }), giftDay);
+    expect(s.medicines).toBe(1);
+    expect(s.walkMode).toBeNull();
+    expect(s.walkBonus).toBe(true);
+  });
+
+  it('30-й зверёк во время режима начинает час заново', () => {
+    const on = homework(gifted(28), giftDay);
+    expect(on.walkMode?.until).toBe(giftDay + HOUR);
+    const s = homework(on, giftDay + 600_000, 2);
+    expect(s.animals).toHaveLength(30);
+    expect(s.walkMode).toMatchObject({ until: giftDay + 600_000 + HOUR, bonus: false });
+  });
+
+  it('отмена зверька, включившего режим, выключает режим и возвращает подарок', () => {
+    const plain = homework(zoo(19));
+    expect(undoLastReward(plain, now + 1000)).toMatchObject({ walkMode: null, walkBonus: false });
+    const gift = homework(gifted(15), giftDay);
+    expect(undoLastReward(gift, giftDay + 1000)).toMatchObject({ walkMode: null, walkBonus: true });
+  });
+
+  it('отмена другой награды режим не трогает', () => {
+    const on = homework(zoo(19));
+    const s = undoLastReward(homework(on, now + 1000, 2), now + 2000);
+    expect(s.walkMode).toEqual(on.walkMode);
+  });
+
+  it('зверёк переходит на новое место; вне 0..1 — к краю', () => {
+    const before = frozen(zoo(2));
+    expect(moveAnimal(before, 'a1', 0.25, 0.75).animals[1]).toMatchObject({ x: 0.25, y: 0.75 });
+    expect(moveAnimal(before, 'a0', -0.3, 1.4).animals[0]).toMatchObject({ x: 0, y: 1 });
+    expect(moveAnimal(before, 'a0', 0.1, 0.2).animals[1]).toBe(before.animals[1]);
+    expect(errorCode(() => moveAnimal(before, 'нет', 0.5, 0.5))).toBe('no-animal');
+    expect(() => moveAnimal(before, 'a0', Number.NaN, 0.5)).toThrow();
+    const s = moveAnimal(before, 'a0', 0.1, 0.2);
+    expect(migrate(s)).toEqual(s);
   });
 });

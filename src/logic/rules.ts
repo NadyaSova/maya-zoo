@@ -1,5 +1,5 @@
-// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение. SPEC.md, разделы «Задания»,
-// «Пропуски и болезнь» и «Награда и лечение». Чистые функции: время (now) и случайность (rng) приходят параметрами,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки. SPEC.md, разделы «Задания»,
+// «Пропуски и болезнь», «Награда и лечение» и «Режим прогулки». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
 import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
@@ -85,6 +85,8 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
  * Сначала обрабатываются пропуски, потом награда: больных больше, чем лекарств, — лекарство,
  * иначе новый зверёк. У задания с rewardSpecies награда — всегда зверёк этого вида.
  * Если таймер был запущен для этого задания, он снимается.
+ * Новый зверёк включает режим прогулки на час от now, если зверьков стало кратно WALK_MODE_EVERY
+ * или есть разовый подарок walkBonus и день награды не раньше WALK_BONUS_FROM (подарок тратится).
  */
 export function completeTask(
   state: ZooState,
@@ -119,6 +121,9 @@ export function completeTask(
     reward,
   };
 
+  const gift = s.walkBonus && completion.day >= WALK_BONUS_FROM;
+  const walkStarts = reward.kind === 'animal' && (gift || animals.length % WALK_MODE_EVERY === 0);
+
   return {
     state: {
       ...s,
@@ -126,9 +131,38 @@ export function completeTask(
       medicines,
       completions: [...s.completions, completion],
       activeTimer: s.activeTimer?.taskId === taskId ? null : s.activeTimer,
+      walkMode: walkStarts ? { until: now + WALK_MODE_MS, completionId: completion.id, bonus: gift } : s.walkMode,
+      walkBonus: gift && walkStarts ? false : s.walkBonus,
     },
     reward,
   };
+}
+
+/** Режим прогулки включается новым зверьком, когда зверьков становится 10, 20, 30… */
+export const WALK_MODE_EVERY = 10;
+/** С какого дня приложения (сутки с 04:00) действует разовый подарок walkBonus: зверьки до этого дня его не тратят. */
+export const WALK_BONUS_FROM: DayKey = '2026-12-09';
+/** Сколько длится режим прогулки, мс. */
+export const WALK_MODE_MS = 3_600_000;
+
+/** Идёт ли режим прогулки: зверька можно отвести на новое место (moveAnimal). */
+export function walkModeOn(state: ZooState, now: number): boolean {
+  return state.walkMode !== null && now < state.walkMode.until;
+}
+
+/**
+ * Зверёк переходит на новое место: x, y — доли 0..1 поля вольера, как в Animal (вне 0..1 — прижимаются к краю).
+ * Режим прогулки не проверяется: это дело интерфейса. В историю не записывается.
+ */
+export function moveAnimal(state: ZooState, animalId: string, x: number, y: number): ZooState {
+  const index = state.animals.findIndex((a) => a.id === animalId);
+  const animal = state.animals[index];
+  if (!animal) throw new RuleError('no-animal', `Нет зверька ${animalId}`);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`Место не число: ${x}, ${y}`);
+  const unit = (v: number) => Math.min(1, Math.max(0, v));
+  const animals = [...state.animals];
+  animals[index] = { ...animal, x: unit(x), y: unit(y) };
+  return { ...state, animals };
 }
 
 /**
@@ -152,19 +186,24 @@ export function undoableCompletion(state: ZooState): Completion | null {
 
 /**
  * Отмена последней награды (undoableCompletion): зверёк уходит из вольера или лекарство из аптечки,
- * выполнение удаляется из истории и записывается в undoEvents.
+ * выполнение удаляется из истории и записывается в undoEvents. Если этот зверёк включил режим прогулки,
+ * режим выключается, а потраченный на него разовый подарок (walkBonus) возвращается.
  */
 export function undoLastReward(state: ZooState, now: number): ZooState {
   const completion = undoableCompletion(state);
   if (!completion) throw new RuleError('cannot-undo', 'Отменять нечего');
   const reward = completion.reward;
   const completions = state.completions.slice(0, -1);
+  const walk = state.walkMode;
+  const walkUndone = walk !== null && walk.completionId === completion.id;
   return {
     ...state,
     animals: reward.kind === 'animal' ? state.animals.filter((a) => a.id !== reward.animalId) : state.animals,
     medicines: reward.kind === 'medicine' ? state.medicines - 1 : state.medicines,
     completions,
     undoEvents: [...state.undoEvents, { completion, undoneAt: now, completionsLeft: completions.length }],
+    walkMode: walkUndone ? null : walk,
+    walkBonus: state.walkBonus || (walkUndone && walk.bonus),
   };
 }
 

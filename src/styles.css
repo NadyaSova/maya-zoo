@@ -531,6 +531,46 @@ body {
   opacity: 0.45;
 }
 
+/* Режим прогулки: выбранный зверёк стоит в пульсирующем сиянии, пока Майя не нажмёт на траву */
+.walk-mode .zoo-selected > .zoo-halo {
+  animation: heal-halo 0.7s ease-in-out infinite alternate;
+}
+
+/* Значок режима прогулки: левый верхний угол вольера, над забором, под таймером и сценами */
+.walk-badge {
+  position: absolute;
+  left: calc(env(safe-area-inset-left) + 12px);
+  top: calc(env(safe-area-inset-top) + 10px);
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 10px;
+  border: 3px solid #ffd54a;
+  border-radius: 999px;
+  background: rgb(255 248 231 / 0.92);
+  color: #5b4630;
+  font-size: clamp(16px, 3cqh, 24px);
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  animation: walk-badge-glow 1.6s ease-in-out infinite;
+}
+
+.walk-badge-icon {
+  font-size: 1.25em;
+}
+
+@keyframes walk-badge-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(255 213 74 / 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgb(255 213 74 / 0);
+  }
+}
+
 .scene-stage {
   display: block;
   width: 100%;

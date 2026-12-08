@@ -1,6 +1,8 @@
 // Вольер: лужайка и зверьки, которые неспешно бродят вокруг своего дома.
 // Дом — сохранённое место зверька (x, y), раздвинутое так, чтобы соседи не налезали друг на друга (ui/layout.ts).
 // Прогулки только на экране: в состояние они не записываются, после перезагрузки зверёк снова у дома.
+// В режиме прогулки (SPEC.md, «Режим прогулки») нажатие на зверька выбирает его, нажатие на траву —
+// новое место: onMove сохраняет его как x, y зверька, дом переезжает туда, и зверёк идёт к нему.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
@@ -23,6 +25,8 @@ const WALK_GAP: Gap = HOME_GAP;
 /** Сколько зверёк лежит или сидит клубочком после нажатия, прежде чем встать: REST_MIN + до REST_EXTRA секунд. */
 const REST_MIN = 6;
 const REST_EXTRA = 6;
+/** На новое место, куда отвела Майя, зверёк идёт быстрее, чем гуляет: во столько раз. */
+const SENT_FASTER = 2;
 
 export interface EnclosureProps {
   animals: readonly ZooAnimal[];
@@ -35,15 +39,26 @@ export interface EnclosureProps {
    * у них уже есть; когда зверёк перестаёт быть скрытым, он появляется со свечением.
    */
   hiddenIds?: ReadonlySet<string>;
+  /** Режим прогулки: зверька можно выбрать и отвести на новое место. В режиме лечения не действует. */
+  walkMode?: boolean;
+  /** Новое место выбранного зверька: доли 0..1 его поля, как Animal.x, Animal.y (могут выйти за 0..1 — прижать к краю). */
+  onMove?: (animal: ZooAnimal, x: number, y: number) => void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 
-export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = NONE }: EnclosureProps) {
+export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = NONE, walkMode = false, onMove }: EnclosureProps) {
   const ref = useRef<HTMLElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   /** Где стоит или куда идёт каждый зверёк: по этим точкам соседи выбирают, куда пойти. */
   const spots = useRef(new Map<string, Spot>()).current;
+  const commanding = walkMode && !healMode;
+  /** Выбранный в режиме прогулки зверёк: следующее нажатие на траву отведёт его туда. */
+  const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => {
+    if (!commanding) setSelected(null);
+  }, [commanding]);
+  const chosen = commanding && selected && animals.some((a) => a.id === selected && !hiddenIds.has(a.id)) ? selected : null;
 
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -61,8 +76,20 @@ export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = 
     [placesKey, box],
   );
 
+  /** Нажатие на траву (не на зверька), когда зверёк выбран: туда встанут его лапы. */
+  const onLawnDown = (e: PointerEvent) => {
+    if (!chosen || !layout || (e.target as Element | null)?.closest('.zoo-animal')) return;
+    const i = animals.findIndex((a) => a.id === chosen);
+    const f = layout.fields[i]!;
+    const r = ref.current!.getBoundingClientRect();
+    const share = (v: number, lo: number, hi: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
+    setSelected(null);
+    onMove?.(animals[i]!, share(e.clientX - r.left, f.left, f.right), share(e.clientY - r.top, f.top, f.bottom));
+  };
+
+  const classes = ['enclosure', healMode && 'heal-mode', commanding && 'walk-mode'].filter(Boolean).join(' ');
   return (
-    <section ref={ref} class={healMode ? 'enclosure heal-mode' : 'enclosure'} aria-label="Вольер">
+    <section ref={ref} class={classes} aria-label="Вольер" onPointerDown={onLawnDown}>
       <Lawn />
       {layout &&
         animals.map((a, i) => (
@@ -77,6 +104,9 @@ export function Enclosure({ animals, onAnimalTap, healMode = false, hiddenIds = 
             field={layout.fields[i]!}
             spots={spots}
             onTap={onAnimalTap}
+            commanding={commanding}
+            selected={a.id === chosen}
+            onSelect={() => setSelected((s) => (s === a.id ? null : a.id))}
           />
         ))}
     </section>
@@ -95,6 +125,10 @@ interface WandererProps {
   field: Field;
   spots: Map<string, Spot>;
   onTap?: (animal: ZooAnimal) => void;
+  /** Режим прогулки: нажатие выбирает зверька (onSelect), здоровый подпрыгивает, позу не меняет. */
+  commanding: boolean;
+  selected: boolean;
+  onSelect: () => void;
 }
 
 /**
@@ -102,7 +136,7 @@ interface WandererProps {
  * (CSS transition по transform), переваливаясь (змея — плавно покачиваясь); иногда просто разворачивается. Свободной точки нет —
  * стоит на месте. Порядок наложения — по глубине: кто ниже, тот впереди.
  */
-function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onTap }: WandererProps) {
+function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onTap, commanding, selected, onSelect }: WandererProps) {
   const { sick } = animal;
   const [pos, setPos] = useState<Point>(home);
   const [duration, setDuration] = useState(0);
@@ -119,6 +153,9 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
   const restUntil = useRef(0);
   const haloRef = useRef<HTMLDivElement>(null);
   const wasHidden = useRef(hidden);
+  /** Сохранённое место зверька. Поменялось — его отвели на новое место (или зоопарк заменили): идти к дому сразу. */
+  const place = `${animal.x},${animal.y}`;
+  const placeRef = useRef(place);
 
   useEffect(() => {
     spots.set(animal.id, { ...posRef.current, s: scale });
@@ -166,11 +203,11 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
     // Заболел — встаёт сразу: больного рисуем стоящим.
     if (sick) standUp();
 
-    /** Идёт в точку; возвращает, сколько секунд займёт дорога. */
-    const goTo = (target: Point): number => {
+    /** Идёт в точку; возвращает, сколько секунд займёт дорога. faster — во сколько раз быстрее прогулки. */
+    const goTo = (target: Point, faster = 1): number => {
       standUp();
       const from = posRef.current;
-      const sec = Math.max(0.6, Math.hypot(target.x - from.x, target.y - from.y) / SPEED) * slow;
+      const sec = Math.max(0.6, Math.hypot(target.x - from.x, target.y - from.y) / (SPEED * faster)) * slow;
       if (Math.abs(target.x - from.x) > 2) setRight(target.x > from.x);
       posRef.current = target;
       spots.set(animal.id, { ...target, s: scale });
@@ -205,14 +242,17 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
       next = setTimeout(step, (busy + (2 + Math.random() * 4) * slow) * 1000);
     };
 
+    // Зверька отвели на новое место — идёт туда сразу, даже если это рядом.
     // Вольер перестроился (новый зверёк, другой размер экрана) — сначала к новому дому.
+    const sent = place !== placeRef.current;
+    placeRef.current = place;
     const p = posRef.current;
     const away =
       Math.hypot(p.x - home.x, p.y - home.y) > radius || p.x < field.left || p.x > field.right || p.y < field.top || p.y > field.bottom;
-    const first = away ? goTo(home) : 0;
+    const first = sent ? goTo(home, SENT_FASTER) : away ? goTo(home) : 0;
     next = setTimeout(step, (first + Math.random() * 4 * slow) * 1000);
     return () => clearTimeout(next);
-  }, [home.x, home.y, radius, size, scale, sick, field.left, field.right, field.top, field.bottom]);
+  }, [home.x, home.y, radius, size, scale, sick, field.left, field.right, field.top, field.bottom, place]);
 
   const side = size * scale;
 
@@ -230,8 +270,9 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
 
   const tap = () => {
     onTap?.(animal);
+    if (commanding) onSelect();
     if (sick) return;
-    if (Math.random() < 0.5) {
+    if (commanding || Math.random() < 0.5) {
       hopRef.current?.animate(
         [
           { transform: 'translateY(0) scale(1, 1)' },
@@ -269,7 +310,7 @@ function Wanderer({ animal, hidden, home, size, scale, radius, field, spots, onT
   return (
     <div
       ref={boxRef}
-      class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}`}
+      class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}${selected ? ' zoo-selected' : ''}`}
       style={{
         width: `${side}px`,
         height: `${side}px`,

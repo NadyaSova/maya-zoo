@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import * as clock from '../logic/clock';
 import { dayKey } from '../logic/days';
-import { addMedicine, addTestAnimals, makeSick } from '../logic/debug';
+import { addMedicine, addTestAnimals, makeSick, startWalkMode } from '../logic/debug';
 import { createInitialState } from '../model/state';
 import type { ZooState } from '../model/types';
 import { readRealZoo } from '../storage/debugMode';
@@ -111,6 +111,9 @@ export function DebugPanel({ state, onClock, onChange, onReplace, onLeave }: Pro
             </button>
             <button type="button" onClick={() => onChange(addMedicine(state, 1))}>
               +1 лекарство
+            </button>
+            <button type="button" onClick={() => onChange(startWalkMode(state, clock.now()))}>
+              прогулка на час
             </button>
             <button type="button" onClick={() => void onTakeReal()}>
               взять настоящий

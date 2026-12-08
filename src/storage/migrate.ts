@@ -13,6 +13,7 @@ import type {
   Reward,
   SicknessEvent,
   UndoEvent,
+  WalkMode,
   ZooState,
 } from '../model/types';
 
@@ -40,6 +41,8 @@ type Raw = Record<string, unknown>;
 const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   // 2: отмена награды за задание без таймера — история отмен.
   1: (s) => ({ ...s, version: 2, undoEvents: [] }),
+  // 3: режим прогулки. Зоопарк, который уже был, получает разовый подарок: режим включит следующий новый зверёк.
+  2: (s) => ({ ...s, version: 3, walkMode: null, walkBonus: true }),
 };
 
 export function migrate(raw: unknown): ZooState {
@@ -62,6 +65,7 @@ function checkState(s: Raw): ZooState {
   if (!isDay(s.lastProcessedDay)) fail('lastProcessedDay');
   if (s.lastProcessedDay < s.firstDay) fail('lastProcessedDay раньше firstDay');
   if (typeof s.medicines !== 'number' || !Number.isInteger(s.medicines) || s.medicines < 0) fail('medicines');
+  if (typeof s.walkBonus !== 'boolean') fail('walkBonus');
 
   const animals = list(s.animals, 'animals', checkAnimal);
   const ids = new Set(animals.map((a) => a.id));
@@ -78,7 +82,17 @@ function checkState(s: Raw): ZooState {
     healEvents: list(s.healEvents, 'healEvents', checkHealEvent),
     undoEvents: list(s.undoEvents, 'undoEvents', checkUndoEvent),
     activeTimer: s.activeTimer === null ? null : checkTimer(s.activeTimer),
+    walkMode: s.walkMode === null ? null : checkWalkMode(s.walkMode),
+    walkBonus: s.walkBonus,
   };
+}
+
+function checkWalkMode(v: unknown): WalkMode {
+  if (!isObject(v)) fail('walkMode');
+  if (!isTime(v.until)) fail('walkMode.until');
+  if (v.completionId !== null && !isId(v.completionId)) fail('walkMode.completionId');
+  if (typeof v.bonus !== 'boolean') fail('walkMode.bonus');
+  return { until: v.until, completionId: v.completionId, bonus: v.bonus };
 }
 
 function checkAnimal(v: Raw, where: string): Animal {

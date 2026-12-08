@@ -9,7 +9,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { findTask, type TaskId } from './config/tasks';
 import * as clock from './logic/clock';
-import { completeTask, healAnimal, RuleError, timerEndsAt, undoableCompletion, undoLastReward } from './logic/rules';
+import {
+  completeTask,
+  healAnimal,
+  moveAnimal,
+  RuleError,
+  timerEndsAt,
+  undoableCompletion,
+  undoLastReward,
+  walkModeOn,
+} from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
@@ -29,6 +38,7 @@ import { playAdoptSound, playFinishMelody, playHealSound, playMedicineSound, unl
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { UndoButton } from './ui/UndoButton';
+import { WalkBadge } from './ui/WalkBadge';
 import { useWakeLock } from './ui/wakeLock';
 
 /** Как часто проверять, не наступил ли новый день, пока приложение открыто. */
@@ -250,6 +260,18 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     playScene('heal', current, false);
   }
 
+  /** Режим прогулки: зверька отвели на новое место (Enclosure зовёт сюда только в режиме). */
+  function onMove(animal: Animal, x: number, y: number) {
+    if (justClosed() || !walkModeOn(stateRef.current, clock.now())) return;
+    try {
+      void commit(moveAnimal(stateRef.current, animal.id, x, y));
+    } catch (e) {
+      // Зверька уже нет (например, отменили награду); сюда попадаем только при гонке.
+      if (e instanceof RuleError) console.warn(e.message);
+      else throw e;
+    }
+  }
+
   function onOpenSettings() {
     setHealMode(false);
     setNow(clock.now());
@@ -335,6 +357,15 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   useWakeLock(timer !== null);
 
+  // Режим прогулки кончается ровно в свой час, а не на ближайшей ежеминутной проверке.
+  const walkUntil = state.walkMode?.until ?? null;
+  const walking = walkModeOn(state, now);
+  useEffect(() => {
+    if (!walking || walkUntil === null) return;
+    const id = setTimeout(() => setNow(clock.now()), Math.max(0, walkUntil - clock.now()) + 50);
+    return () => clearTimeout(id);
+  }, [walking, walkUntil, clockOffset]);
+
   const hiddenIds = new Set(scenes.flatMap((s) => (s.animalId ? [s.animalId] : [])));
   // Лекарство «долетает» до аптечки в конце сцены: до этого счётчик показывает на одно меньше.
   const shownMedicines = Math.max(0, state.medicines - scenes.filter((s) => s.type === 'medicine').length);
@@ -353,7 +384,15 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   return (
     <main class={healMode ? 'screen healing' : 'screen'} onPointerDown={onScreenPointerDown}>
-      <Enclosure animals={state.animals} onAnimalTap={onAnimalTap} healMode={healMode} hiddenIds={hiddenIds} />
+      <Enclosure
+        animals={state.animals}
+        onAnimalTap={onAnimalTap}
+        healMode={healMode}
+        hiddenIds={hiddenIds}
+        walkMode={walking}
+        onMove={onMove}
+      />
+      {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}
 
       <TasksPanel
         state={state}

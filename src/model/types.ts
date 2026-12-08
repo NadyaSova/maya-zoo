@@ -56,6 +56,16 @@ export interface UndoEvent {
   completionsLeft: number;
 }
 
+/** Режим прогулки (SPEC.md, «Режим прогулки»): зверька можно отвести на новое место. */
+export interface WalkMode {
+  /** Когда режим кончается. */
+  until: number;
+  /** Выполнение, за которое он включился (null — включён в отладке): отмена этой награды выключает режим. */
+  completionId: string | null;
+  /** Режим включился разовым подарком (walkBonus): если награду отменят, подарок вернётся. */
+  bonus: boolean;
+}
+
 export interface ActiveTimer {
   taskId: TaskId;
   startedAt: number;
@@ -77,4 +87,11 @@ export interface ZooState {
   healEvents: HealEvent[];
   undoEvents: UndoEvent[];
   activeTimer: ActiveTimer | null;
+  /** Режим прогулки: последний включённый (может быть уже закончен) или null. */
+  walkMode: WalkMode | null;
+  /**
+   * Разовый подарок: следующий новый зверёк включит режим прогулки, сколько бы зверьков ни было.
+   * Есть у зоопарков, заведённых до появления режима (переход на формат 3).
+   */
+  walkBonus: boolean;
 }
