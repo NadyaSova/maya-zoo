@@ -185,14 +185,15 @@ body {
 }
 
 /* Панель заданий */
-/* Сверху вниз: место под шестерёнку (она в .screen), аптечка, задания, отмена */
+/* Сверху вниз: место под шестерёнку (она в .screen), аптечка, задания, отмена.
+   Снизу — запас (около 5% высоты): на планшете 1204×681 кнопка отмены без него обрезалась. */
 .panel {
   display: flex;
   flex-direction: column;
   gap: var(--panel-gap);
   position: relative;
   min-height: 0;
-  padding: calc(8px + var(--round) + var(--panel-gap)) 12px clamp(8px, 1.5vh, 12px);
+  padding: calc(4px + var(--round) + var(--panel-gap) / 2) 12px clamp(12px, 5vh, 40px);
   background: var(--panel-bg);
   border-left: 4px solid var(--panel-border);
 }
@@ -533,7 +534,7 @@ body {
    вокруг заполняется кружок. Место под неё оставляет верхний отступ .panel. */
 .settings-btn {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
+  top: calc(env(safe-area-inset-top) + 4px);
   right: calc(env(safe-area-inset-right) + (var(--panel-w) - var(--round)) / 2);
   display: grid;
   place-items: center;
