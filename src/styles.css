@@ -10,12 +10,14 @@
   --gap: 16px;
 
   /* Панель заданий: узкая колонка справа. Размеры внутри неё — от высоты экрана, чтобы всё
-     помещалось на любом планшете и панель не растягивала экран вниз. */
+     помещалось на любом планшете и панель не растягивала экран вниз.
+     Высота экрана — cqh (доля высоты .screen), а не vh: на планшете с панелью задач Android vh считается
+     вместе с местом под ней (см. .screen). */
   --panel-w: clamp(140px, 16vw, 210px);
-  --panel-gap: clamp(8px, 2vh, 16px);
+  --panel-gap: clamp(8px, 2cqh, 16px);
   /* Круглые кнопки: шестерёнка над аптечкой и отмена под заданиями */
-  --round: clamp(52px, 9vh, 76px);
-  --medkit-h: clamp(60px, 13vh, 100px);
+  --round: clamp(52px, 9cqh, 76px);
+  --medkit-h: clamp(60px, 13cqh, 100px);
 }
 
 *,
@@ -46,14 +48,19 @@ body {
   overscroll-behavior: none;
 }
 
+/* Экран — ровно видимая часть окна: position: fixed с inset: 0, как оранжевая рамка отладки.
+   Не 100vh / 100dvh: на планшете (Android, панель задач с иконками внизу) они на 49 точек выше видимого,
+   и низ вольера с травой, камнем и зверьками уходил под панель задач (снимок 08.12.2026: окно 681, вольер 730).
+   container-type: size — чтобы размеры внутри считались от этой высоты (cqh). Экраны поверх
+   (таймер, сцены, настройки) лежат внутри .screen, их position: fixed отсчитывается от него — это то же окно. */
 .screen {
-  position: relative;
+  position: fixed;
+  inset: 0;
+  container-type: size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--panel-w);
   /* Строка ровно в высоту экрана: даже если панель не влезет, вольер не вытянется за нижний край */
   grid-template-rows: minmax(0, 1fr);
-  height: 100vh;
-  height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
@@ -193,7 +200,7 @@ body {
   gap: var(--panel-gap);
   position: relative;
   min-height: 0;
-  padding: calc(4px + var(--round) + var(--panel-gap) / 2) 12px clamp(12px, 5vh, 40px);
+  padding: calc(4px + var(--round) + var(--panel-gap) / 2) 12px clamp(12px, 5cqh, 40px);
   background: var(--panel-bg);
   border-left: 4px solid var(--panel-border);
 }
@@ -234,12 +241,12 @@ body {
 }
 
 .task-icon {
-  font-size: clamp(28px, 6.5vh, 52px);
+  font-size: clamp(28px, 6.5cqh, 52px);
   line-height: 1;
 }
 
 .task-label {
-  font-size: clamp(15px, 2.8vh, 22px);
+  font-size: clamp(15px, 2.8cqh, 22px);
   font-weight: 700;
 }
 
@@ -268,13 +275,13 @@ body {
   right: -10px;
   display: grid;
   place-items: center;
-  width: clamp(30px, 5.5vh, 44px);
-  height: clamp(30px, 5.5vh, 44px);
+  width: clamp(30px, 5.5cqh, 44px);
+  height: clamp(30px, 5.5cqh, 44px);
   border: 3px solid #fff;
   border-radius: 50%;
   background: var(--done);
   color: #fff;
-  font-size: clamp(18px, 3.2vh, 26px);
+  font-size: clamp(18px, 3.2cqh, 26px);
   font-weight: 900;
   line-height: 1;
 }
@@ -293,7 +300,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4vh;
+  gap: 4cqh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background:
     radial-gradient(circle at 50% 42%, #fff 0%, transparent 60%),
@@ -302,7 +309,7 @@ body {
 
 .timer-ring {
   position: relative;
-  width: min(64vh, 80vw);
+  width: min(64cqh, 80vw);
   aspect-ratio: 1;
 }
 
@@ -333,16 +340,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1vh;
+  gap: 1cqh;
 }
 
 .timer-icon {
-  font-size: min(13vh, 16vw);
+  font-size: min(13cqh, 16vw);
   line-height: 1;
 }
 
 .timer-clock {
-  font-size: min(16vh, 20vw);
+  font-size: min(16cqh, 20vw);
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -376,7 +383,7 @@ body {
 
 .scene-card {
   /* Сцена 640×400: на планшете 1280×800 — примерно 1080×675 */
-  width: min(86vw, 135vh);
+  width: min(86vw, 135cqh);
   aspect-ratio: 640 / 400;
   overflow: hidden;
   border: 6px solid #fff8e7;
@@ -432,14 +439,14 @@ body {
   right: -14px;
   display: grid;
   place-items: center;
-  min-width: clamp(30px, 5.5vh, 44px);
-  height: clamp(30px, 5.5vh, 44px);
+  min-width: clamp(30px, 5.5cqh, 44px);
+  height: clamp(30px, 5.5cqh, 44px);
   padding: 0 8px;
   border: 3px solid #fff;
   border-radius: 22px;
   background: #ef5a62;
   color: #fff;
-  font-size: clamp(18px, 3.2vh, 26px);
+  font-size: clamp(18px, 3.2cqh, 26px);
   font-weight: 900;
   line-height: 1;
 }
@@ -1038,8 +1045,8 @@ body {
 .screen-message {
   display: grid;
   place-items: center;
-  height: 100vh;
-  height: 100dvh;
+  position: fixed; /* не 100vh: см. .screen */
+  inset: 0;
   padding: 32px;
   font-size: 24px;
   text-align: center;
