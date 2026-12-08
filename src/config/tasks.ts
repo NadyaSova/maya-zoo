@@ -1,5 +1,7 @@
 // Задания Майи. SPEC.md, раздел «Задания». Новое задание — одна запись в TASK_LIST.
 
+import type { SpeciesId } from './species';
+
 export interface TaskConfig {
   id: string;
   /** Полное название (для экранного диктора и статистики). */
@@ -18,6 +20,16 @@ export interface TaskConfig {
    * Сделать его всё равно можно, награда обычная.
    */
   daysOff: readonly number[];
+  /**
+   * С какого дня (YYYY-MM-DD) ежедневное задание обязательно; null — с первого дня зоопарка.
+   * Нужно заданию, добавленному позже: старые дни без него — не пропуски и не рвут серию.
+   */
+  startDay: string | null;
+  /**
+   * Награда — всегда новый зверёк этого вида, даже если есть больные без лекарства, и без выравнивания видов.
+   * null — обычная награда: лекарство или зверёк любого вида.
+   */
+  rewardSpecies: SpeciesId | null;
 }
 
 /** Дни недели для daysOff. */
@@ -25,9 +37,10 @@ export const FRIDAY = 5;
 export const SATURDAY = 6;
 
 const TASK_LIST = [
-  { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60, daysOff: [FRIDAY] },
-  { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 1 * 60, daysOff: [SATURDAY] },
-  { id: 'homework', title: 'Сделать домашку', label: 'Домашка', icon: '📚', daily: false, timerSec: null, daysOff: [] },
+  { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60, daysOff: [FRIDAY], startDay: null, rewardSpecies: null },
+  { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 1 * 60, daysOff: [SATURDAY], startDay: null, rewardSpecies: null },
+  { id: 'hamster', title: 'Покормить хомяка', label: 'Хомяк', icon: '🐹', daily: true, timerSec: 1 * 60, daysOff: [], startDay: '2026-12-08', rewardSpecies: 'hamster' },
+  { id: 'homework', title: 'Сделать домашку', label: 'Домашка', icon: '📚', daily: false, timerSec: null, daysOff: [], startDay: null, rewardSpecies: null },
 ] as const satisfies readonly TaskConfig[];
 
 export type TaskId = (typeof TASK_LIST)[number]['id'];

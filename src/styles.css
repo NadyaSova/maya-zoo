@@ -733,9 +733,12 @@ body {
   font-weight: 700;
 }
 
+/* Значки заданий — по два в ряд: четыре в одну строку не помещаются в клетку */
 .calendar-marks {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
   justify-content: space-around;
+  row-gap: 2px;
 }
 
 .calendar-mark {

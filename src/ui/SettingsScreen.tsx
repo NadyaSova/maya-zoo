@@ -123,7 +123,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
 
       <section class="stats" aria-label="Статистика">
         <div class="tiles">
-          <Tile icon="🐹" value={c.animals} label="зверьков" />
+          <Tile icon="🐾" value={c.animals} label="зверьков" />
           <Tile icon="🤒" value={c.sick} label="болеют" />
           <Tile icon="💊" value={c.healed} label="вылечено" />
           <Tile icon="🔥" value={c.streak} label="подряд" />

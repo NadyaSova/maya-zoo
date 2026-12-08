@@ -19,9 +19,9 @@ function done(taskId: TaskId, day: string, n = 0): Completion {
   return { id: `c-${taskId}-${day}-${n}`, taskId, day, completedAt: FIRST, reward: { kind: 'medicine' } };
 }
 
-/** Душ и посуда в каждый из дней. */
+/** Все ежедневные задания в каждый из дней. */
 function allDaily(...days: string[]): Completion[] {
-  return days.flatMap((d) => [done('shower', d), done('dishes', d)]);
+  return days.flatMap((d) => [done('shower', d), done('dishes', d), done('hamster', d)]);
 }
 
 function zoo(completions: Completion[] = [], animals: Animal[] = []): ZooState {
@@ -35,10 +35,10 @@ describe('dayStatus', () => {
     const s = processMissedDays(s0, at(2026, 12, 3), createRng(1));
 
     // День первого запуска не штрафуется: посуда там «none», а не «missed».
-    expect(dayStatus(s, '2026-12-01')).toEqual({ shower: 'done', dishes: 'none', homework: 'none' });
-    expect(dayStatus(s, '2026-12-02')).toEqual({ shower: 'missed', dishes: 'missed', homework: 'none' });
+    expect(dayStatus(s, '2026-12-01')).toEqual({ shower: 'done', dishes: 'none', hamster: 'off', homework: 'none' });
+    expect(dayStatus(s, '2026-12-02')).toEqual({ shower: 'missed', dishes: 'missed', hamster: 'off', homework: 'none' });
     // Сегодня ещё не кончилось — пропусков нет.
-    expect(dayStatus(s, '2026-12-03')).toEqual({ shower: 'none', dishes: 'none', homework: 'done' });
+    expect(dayStatus(s, '2026-12-03')).toEqual({ shower: 'none', dishes: 'none', hamster: 'off', homework: 'done' });
   });
 
   it('домашка никогда не бывает пропущенной', () => {
@@ -55,10 +55,17 @@ describe('dayStatus', () => {
     const s0 = zoo([done('dishes', '2026-12-05')], [animal(1)]);
     const s = processMissedDays(s0, at(2026, 12, 7), createRng(1));
     // 04.12 — пятница: душ не нужен. 05.12 — суббота: посуда не нужна, но сделана.
-    expect(dayStatus(s, '2026-12-04')).toEqual({ shower: 'off', dishes: 'missed', homework: 'none' });
-    expect(dayStatus(s, '2026-12-05')).toEqual({ shower: 'missed', dishes: 'done', homework: 'none' });
+    expect(dayStatus(s, '2026-12-04')).toEqual({ shower: 'off', dishes: 'missed', hamster: 'off', homework: 'none' });
+    expect(dayStatus(s, '2026-12-05')).toEqual({ shower: 'missed', dishes: 'done', hamster: 'off', homework: 'none' });
     // Сегодняшний выходной виден сразу, не дожидаясь конца дня. 11.12 — пятница.
     expect(dayStatus(s, '2026-12-11').shower).toBe('off');
+  });
+
+  it('хомяк до 08.12 — «off», с 08.12 — пропуск', () => {
+    const s = processMissedDays(zoo(), at(2026, 12, 10), createRng(1));
+    expect(dayStatus(s, '2026-12-07').hamster).toBe('off');
+    expect(dayStatus(s, '2026-12-08').hamster).toBe('missed');
+    expect(dayStatus(s, '2026-12-09').hamster).toBe('missed');
   });
 
   it('пропуск записан, даже если заражать было некого', () => {
@@ -84,12 +91,12 @@ describe('counters', () => {
     expect(c.animals).toBe(3);
     expect(c.sick).toBe(2);
     expect(c.healed).toBe(2);
-    expect(c.byTask).toEqual({ shower: 1, dishes: 0, homework: 2 });
+    expect(c.byTask).toEqual({ shower: 1, dishes: 0, hamster: 0, homework: 2 });
   });
 
   it('пустой зоопарк — всё по нулям', () => {
     const c = counters(zoo(), FIRST);
-    expect(c).toEqual({ animals: 0, sick: 0, healed: 0, streak: 0, bestStreak: 0, byTask: { shower: 0, dishes: 0, homework: 0 } });
+    expect(c).toEqual({ animals: 0, sick: 0, healed: 0, streak: 0, bestStreak: 0, byTask: { shower: 0, dishes: 0, hamster: 0, homework: 0 } });
   });
 
   it('серия считает дни, когда сделаны все ежедневные задания; домашка не нужна', () => {
@@ -126,6 +133,17 @@ describe('counters', () => {
     // 03.12 — всё; 04.12 (пт) — только посуда; 05.12 (сб) — только душ; 06.12 — всё.
     const s = zoo([...allDaily('2026-12-03', '2026-12-06'), done('dishes', '2026-12-04'), done('shower', '2026-12-05')]);
     expect(counters(s, at(2026, 12, 6, 21)).streak).toBe(4);
+  });
+
+  it('хомяка кормить нужно с 08.12: старые дни без него — серия', () => {
+    // 06.12 (вс) и 07.12 (пн) — душ и посуда, хомяка ещё не было: серия 2.
+    const old = ['2026-12-06', '2026-12-07'].flatMap((d) => [done('shower', d), done('dishes', d)]);
+    expect(counters(zoo(old), at(2026, 12, 7, 21)).streak).toBe(2);
+    // 08.12 — душ и посуда, хомяк не накормлен: день не засчитан, серия прервалась.
+    const s = zoo([...old, done('shower', '2026-12-08'), done('dishes', '2026-12-08')]);
+    const c = counters(s, at(2026, 12, 9, 9));
+    expect(c.streak).toBe(0);
+    expect(c.bestStreak).toBe(2);
   });
 
   it('в пятницу душ не нужен, но посуда нужна', () => {

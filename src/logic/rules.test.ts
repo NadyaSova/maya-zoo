@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findSpecies, SPECIES } from '../config/species';
-import type { TaskId } from '../config/tasks';
+import { findTask, type TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
 import type { Animal, Completion, ZooState } from '../model/types';
 import { migrate } from '../storage/migrate';
@@ -134,8 +134,14 @@ describe('пропуски и болезнь', () => {
   it('неделя без приложения — все 7 дней сразу; душ в пятницу и посуда в субботу не пропуски', () => {
     const s = processMissedDays(zoo(20), at(2026, 12, 9, 8), rng());
     expect(s.lastProcessedDay).toBe('2026-12-08');
-    expect(s.sicknessEvents).toHaveLength(12);
-    expect(sickCount(s)).toBe(12);
+    // Душ и посуда — 12 пропусков; хомяка кормить нужно с 08.12 — ещё 1.
+    expect(s.sicknessEvents).toHaveLength(13);
+    expect(sickCount(s)).toBe(13);
+  });
+
+  it('хомяк: до первого дня задания (08.12) не пропуск, потом — каждый день', () => {
+    const s = processMissedDays(zoo(20), at(2026, 12, 11, 8), rng());
+    expect(s.sicknessEvents.filter((e) => e.taskId === 'hamster').map((e) => e.day)).toEqual(['2026-12-08', '2026-12-09', '2026-12-10']);
   });
 
   it('пятница — выходной душа, суббота — выходной посуды', () => {
@@ -342,6 +348,29 @@ describe('награда', () => {
       const counts = SPECIES.map((sp) => s.animals.filter((a) => a.species === sp.id).length);
       expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(MAX_SPECIES_GAP);
     }
+  });
+
+  it('за хомяка — всегда хомяк, даже когда больных больше, чем лекарств', () => {
+    const { state, reward: r } = completeTask(zoo(0, { sick: 3 }), 'hamster', at(2026, 12, 6, 18), rng());
+    expect(r.kind).toBe('animal');
+    expect(state.medicines).toBe(0);
+    expect(state.animals.find((a) => r.kind === 'animal' && a.id === r.animalId)).toMatchObject({ species: 'hamster', sick: false });
+  });
+
+  it('за хомяка — хомяк, даже если хомяков уже больше всех', () => {
+    let s = zoo(0);
+    for (let d = 6; d <= 15; d++) s = completeTask(s, 'hamster', at(2026, 12, d, 18), rng(d)).state;
+    // Пропущенные душ и посуда за эти дни заражали хомяков, но новые приходили всё равно.
+    expect(s.animals).toHaveLength(10);
+    expect(s.animals.every((a) => a.species === 'hamster')).toBe(true);
+  });
+
+  it('хомяк — раз в день, таймер на минуту', () => {
+    const t = at(2026, 12, 6, 18);
+    const s = completeTask(zoo(0), 'hamster', t, rng()).state;
+    expect(canComplete(s, 'hamster', t)).toBe(false);
+    expect(canComplete(s, 'hamster', at(2026, 12, 7, 4, 0))).toBe(true);
+    expect(findTask('hamster')?.timerSec).toBe(60);
   });
 
   it('id зверьков и выполнений не повторяются', () => {

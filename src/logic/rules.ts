@@ -2,7 +2,7 @@
 // «Пропуски и болезнь» и «Награда и лечение». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
-import { RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig } from '../config/species';
+import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, Completion, DayKey, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
@@ -18,9 +18,9 @@ export class RuleError extends Error {
   }
 }
 
-/** Обязательно ли задание в этот день: ежедневное и день не выходной для него. */
+/** Обязательно ли задание в этот день: ежедневное, задание уже было (startDay) и день не выходной для него. */
 export function isRequired(task: TaskConfig, day: DayKey): boolean {
-  return task.daily && !task.daysOff.includes(weekday(day));
+  return task.daily && (task.startDay === null || day >= task.startDay) && !task.daysOff.includes(weekday(day));
 }
 
 /** Момент окончания таймера. */
@@ -83,7 +83,8 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
 /**
  * Выполнение задания. now — момент выполнения; для задания с таймером — момент окончания таймера.
  * Сначала обрабатываются пропуски, потом награда: больных больше, чем лекарств, — лекарство,
- * иначе новый зверёк. Если таймер был запущен для этого задания, он снимается.
+ * иначе новый зверёк. У задания с rewardSpecies награда — всегда зверёк этого вида.
+ * Если таймер был запущен для этого задания, он снимается.
  */
 export function completeTask(
   state: ZooState,
@@ -91,7 +92,8 @@ export function completeTask(
   now: number,
   rng: Rng,
 ): { state: ZooState; reward: Reward } {
-  if (!findTask(taskId)) throw new RuleError('unknown-task', `Неизвестное задание: ${taskId}`);
+  const task = findTask(taskId);
+  if (!task) throw new RuleError('unknown-task', `Неизвестное задание: ${taskId}`);
   if (!canComplete(state, taskId, now)) throw new RuleError('already-done', `Задание ${taskId} сегодня уже выполнено`);
 
   const s = processMissedDays(state, now, rng);
@@ -100,11 +102,11 @@ export function completeTask(
   let reward: Reward;
   let animals = s.animals;
   let medicines = s.medicines;
-  if (sick > s.medicines) {
+  if (task.rewardSpecies === null && sick > s.medicines) {
     reward = { kind: 'medicine' };
     medicines += 1;
   } else {
-    const animal = newAnimal(s, now, rng);
+    const animal = newAnimal(s, now, rng, task.rewardSpecies);
     reward = { kind: 'animal', animalId: animal.id };
     animals = [...animals, animal];
   }
@@ -205,9 +207,12 @@ export function allowedSpecies(animals: readonly Animal[]): (typeof SPECIES)[num
   return SPECIES.filter((s) => count(s) + 1 - min <= MAX_SPECIES_GAP);
 }
 
-/** Новый здоровый зверёк: вид равновероятно из разрешённых (allowedSpecies), раскраска по весам, случайное место в вольере. */
-function newAnimal(state: ZooState, now: number, rng: Rng): Animal {
-  const species = pickFrom(allowedSpecies(state.animals), rng);
+/**
+ * Новый здоровый зверёк: вид — onlySpecies или равновероятно из разрешённых (allowedSpecies),
+ * раскраска по весам, случайное место в вольере.
+ */
+function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesId | null): Animal {
+  const species = (onlySpecies && findSpecies(onlySpecies)) || pickFrom(allowedSpecies(state.animals), rng);
   return {
     id: newId('a', now, rng, new Set(state.animals.map((a) => a.id))),
     species: species.id,
