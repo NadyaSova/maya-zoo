@@ -398,7 +398,7 @@ function Held(look: Look) {
       <Face p={p} sick={sick} place={{ x: 94, y: 104, scale: 0.9 }} eyes={sick ? 'sick' : 'happy'} />
       {/* Передние лапки лежат на хвосте. Под мордочкой они читались как пятачок. */}
       <Paw x={90} y={168} rx={11} ry={6} toes fill={p.paws} line={p.outline} />
-      <Paw x={122} y={169} rx={11} ry={6} toes fill={p.paws} line={p.outline} />
+      <Paw x={122} y={168} rx={11} ry={6} toes fill={p.paws} line={p.outline} />
     </g>
   );
 }
