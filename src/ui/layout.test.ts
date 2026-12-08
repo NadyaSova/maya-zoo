@@ -99,6 +99,22 @@ describe('layoutAnimals', () => {
     expect(f.top - size).toBeGreaterThanOrEqual(BOX.h * 0.1 - size * 0.2);
     expect(f.bottom).toBeLessThanOrEqual(BOX.h);
   });
+
+  it('снизу запас: лапы не ближе 5% высоты к нижнему краю (от 12 до 40 px)', () => {
+    expect(fieldFor({ w: 1000, h: 681 }, 150).bottom).toBeCloseTo(681 - 34.05);
+    expect(fieldFor({ w: 800, h: 200 }, 70).bottom).toBe(200 - 12);
+    expect(fieldFor({ w: 1600, h: 1000 }, 170).bottom).toBe(1000 - 40);
+  });
+
+  it('дома и прогулки не ниже поля', () => {
+    const box = { w: 1000, h: 681 };
+    const { fields, homes, radius } = layoutAnimals(randomPlaces(30, 7), box);
+    const rng = createRng(3);
+    homes.forEach((h, i) => {
+      expect(h.y).toBeLessThanOrEqual(box.h - 34);
+      expect(wanderTarget(h, radius, fields[i]!, rng).y).toBeLessThanOrEqual(box.h - 34);
+    });
+  });
 });
 
 describe('wanderTarget', () => {

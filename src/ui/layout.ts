@@ -48,6 +48,14 @@ const MAX_SIZE = 170;
 const ROOMY = 10;
 /** Верхняя полоса вольера (доля высоты): там забор, зверьки за неё не заходят. */
 export const FENCE_SHARE = 0.1;
+/**
+ * Запас под лапами у нижнего края вольера: 5% высоты, от 12 до 40 px — как снизу у панели заданий
+ * (src/styles.css, .panel). На планшете 1204×681 самый низ экрана не виден, и зверьки, гулявшие у края,
+ * обрезались снизу.
+ */
+export function bottomMargin(h: number): number {
+  return clamp(h * 0.05, 12, 40);
+}
 /** Запас места между зверьками в долях их размера: по ширине (x) и по глубине (y). */
 export interface Gap {
   x: number;
@@ -75,7 +83,7 @@ export function animalSize(count: number, box: Box): number {
 export function fieldFor(box: Box, size: number): Field {
   const left = size / 2;
   const right = Math.max(left, box.w - size / 2);
-  const bottom = box.h - 2;
+  const bottom = box.h - bottomMargin(box.h);
   // Уши хомяка — на 0.17 высоты рисунка: при 0.85 они как раз касаются забора.
   const top = Math.min(bottom, box.h * FENCE_SHARE + size * 0.85);
   return { left, right, top, bottom };
