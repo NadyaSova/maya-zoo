@@ -207,6 +207,21 @@ describe('лежанки в вольере', () => {
     }
   });
 
+  it('к лежанке у самого забора есть дорога: за задним бортиком остаётся проход', () => {
+    // Раньше верх поля лежанки совпадал с полем хомяка, и ко входу сзади не находилось дороги ни у кого.
+    for (const n of [6, 26]) {
+      for (const seed of [1, 2, 3]) {
+        for (const x of [0.1, 0.5, 0.9]) {
+          const { size, homes, fields, beds } = layoutAnimals(randomPlaces(n, seed), TABLET, [{ x, y: 0 }]);
+          const lift = size * 0.05;
+          const spots = homes.map((h) => ({ ...h, s: 1 }));
+          const reach = homes.filter((h, i) => bedRoute(beds[0]!, h, spots.filter((_, j) => j !== i), size, 1, lift, fields[i]!));
+          expect(reach.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
   it('место — доли поля лежанки, туда и обратно', () => {
     const f = bedField(TABLET, 100);
     const p = placeIn(0.25, 0.75, f);

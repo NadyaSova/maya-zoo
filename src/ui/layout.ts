@@ -107,15 +107,23 @@ export function fieldFor(box: Box, size: number): Field {
 }
 
 /**
+ * Насколько точка на подушке ниже верха поля хомяка, если лежанку поставили к самому забору, в размерах хомяка.
+ * В лежанку заходят сзади (bedEntry): за задним бортиком нужен проход. Вровень с полем хомяка входа не было —
+ * к лежанке у забора не находилось дороги ни у одного зверька; с 0.7 — находится, 0.8 — с запасом.
+ */
+const BED_TOP_ROOM = 0.8;
+
+/**
  * Где может стоять точка на подушке лежанки (BED), чтобы лежанка не вылезала за вольер: по бокам — край рисунка
- * с тенью, снизу — дно рамы над запасом bottomMargin, сверху — как у хомяка (над подушкой лежит зверёк).
+ * с тенью, снизу — дно рамы над запасом bottomMargin, сверху — на BED_TOP_ROOM ниже поля хомяка, чтобы
+ * за задним бортиком был проход ко входу.
  */
 export function bedField(box: Box, size: number): Field {
   const k = size / 200;
   const left = -BED.left * k;
   const right = Math.max(left, box.w - BED.right * k);
   const bottom = box.h - bottomMargin(box.h) - BED.base * k;
-  const top = Math.min(bottom, fieldFor(box, size).top);
+  const top = Math.min(bottom, fieldFor(box, size).top + BED_TOP_ROOM * size);
   return { left, right, top, bottom };
 }
 
