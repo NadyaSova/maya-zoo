@@ -43,6 +43,10 @@ function filledState(): ZooState {
     walkMode: { until: NOW + 3600_000, completionId: 'c1', bonus: true },
     walkBonus: false,
     nextAnimal: { species: 'cat', coloring: 'calico' },
+    prizes: [
+      { id: 'p1', kind: 'bed', completionId: 'c1', createdAt: NOW, x: 0.3, y: 0.7 },
+      { id: 'p2', kind: 'bed', completionId: null, createdAt: NOW + 1, x: null, y: null },
+    ],
   };
 }
 
@@ -62,6 +66,7 @@ describe('начальное состояние', () => {
       walkMode: null,
       walkBonus: false,
       nextAnimal: null,
+      prizes: [],
     });
   });
 
@@ -179,18 +184,38 @@ describe('проверка состояния', () => {
   });
 
   it('формат 1 (до отмены наград) переводится в 4: история отмен пустая, режима прогулки нет, подарок есть', () => {
-    const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, ...v1 } = { ...filledState(), version: 1 };
-    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null });
+    const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v1 } = { ...filledState(), version: 1 };
+    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 2 (до режима прогулки) переводится в 4: режима нет, следующий зверёк его включит', () => {
-    const { walkMode: _w, walkBonus: _b, nextAnimal: _n, ...v2 } = { ...filledState(), version: 2 };
-    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true, nextAnimal: null });
+    const { walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v2 } = { ...filledState(), version: 2 };
+    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 3 (до возврата отменённого зверька) переводится в 4: следующий зверёк случайный', () => {
-    const { nextAnimal: _n, ...v3 } = { ...filledState(), version: 3 };
-    expect(migrate(v3)).toEqual({ ...filledState(), nextAnimal: null });
+    const { nextAnimal: _n, prizes: _p, ...v3 } = { ...filledState(), version: 3 };
+    expect(migrate(v3)).toEqual({ ...filledState(), nextAnimal: null, prizes: [] });
+  });
+
+  it('формат 4 (до призов) переводится в 5: призов нет', () => {
+    const { prizes: _p, ...v4 } = { ...filledState(), version: 4 };
+    expect(migrate(v4)).toEqual({ ...filledState(), prizes: [] });
+  });
+
+  it('приз с неверными полями отклоняется', () => {
+    const prize = filledState().prizes[0]!;
+    const withPrize = (patch: Record<string, unknown>) => () => migrate({ ...filledState(), prizes: [{ ...prize, ...patch }] });
+    expect(() => migrate({ ...filledState(), prizes: undefined })).toThrow(StateError);
+    expect(withPrize({ id: '' })).toThrow(StateError);
+    expect(withPrize({ kind: 'sofa' })).toThrow(StateError);
+    expect(withPrize({ completionId: 5 })).toThrow(StateError);
+    expect(withPrize({ createdAt: 'вчера' })).toThrow(StateError);
+    expect(withPrize({ x: 1.5 })).toThrow(StateError);
+    expect(withPrize({ x: null })).toThrow(StateError);
+    expect(withPrize({ y: undefined })).toThrow(StateError);
+    expect(() => migrate({ ...filledState(), prizes: [prize, prize] })).toThrow(StateError);
+    expect(migrate({ ...filledState(), prizes: [{ ...prize, x: null, y: null }] }).prizes[0]).toMatchObject({ x: null, y: null });
   });
 
   it('более новая версия — отдельная причина', () => {

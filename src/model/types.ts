@@ -1,5 +1,6 @@
 // Состояние приложения. SPEC.md, раздел «Модель данных». Хранится целиком одной записью в IndexedDB.
 
+import type { PrizeKind } from '../config/prizes';
 import type { SpeciesId } from '../config/species';
 import type { TaskId } from '../config/tasks';
 
@@ -99,6 +100,23 @@ export interface ZooState {
    * Так отменой нельзя перебирать зверьков, пока не выпадет нужный.
    */
   nextAnimal: AnimalLook | null;
+  /** Призы за каждые 25 зверьков (SPEC.md, «Призы за каждые 25 зверьков»), по порядку выдачи. */
+  prizes: Prize[];
+}
+
+/** Приз: пока только лежанка. */
+export interface Prize {
+  id: string;
+  kind: PrizeKind;
+  /** Выполнение, за которое выдан (null — получен в отладке): отмена этой награды убирает приз. */
+  completionId: string | null;
+  createdAt: number;
+  /**
+   * Место в вольере: доли 0..1 поля лежанки (src/ui/layout.ts, bedField); null — ещё не поставлен,
+   * ждёт посреди вольера. x и y либо оба числа, либо оба null.
+   */
+  x: number | null;
+  y: number | null;
 }
 
 /** Вид и раскраска зверька. */

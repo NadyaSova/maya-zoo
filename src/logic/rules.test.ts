@@ -15,11 +15,13 @@ import {
   MAX_COLORING_GAP,
   MAX_SPECIES_GAP,
   moveAnimal,
+  placePrize,
   processMissedDays,
   rollColoring,
   RuleError,
   undoableCompletion,
   undoLastReward,
+  waitingPrize,
   walkModeOn,
 } from './rules';
 
@@ -758,5 +760,86 @@ describe('режим прогулки', () => {
     expect(() => moveAnimal(before, 'a0', Number.NaN, 0.5)).toThrow();
     const s = moveAnimal(before, 'a0', 0.1, 0.2);
     expect(migrate(s)).toEqual(s);
+  });
+});
+
+describe('призы за каждые 25 зверьков', () => {
+  const now = at(2026, 12, 2, 18);
+  const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed));
+
+  it('24-й → 25-й зверёк даёт лежанку, ещё не поставленную; 25-й → 26-й — нет', () => {
+    const r = homework(zoo(24));
+    expect(r.prize).toMatchObject({ kind: 'bed', completionId: r.state.completions[0]!.id, createdAt: now, x: null, y: null });
+    expect(r.state.prizes).toEqual([r.prize]);
+    expect(waitingPrize(r.state)).toEqual(r.prize);
+    expect(migrate(r.state)).toEqual(r.state);
+    for (const n of [25, 23, 0]) {
+      const plain = homework(zoo(n));
+      expect(plain.prize).toBeNull();
+      expect(plain.state.prizes).toEqual([]);
+    }
+  });
+
+  it('больные считаются; лекарство приза не даёт, даже если зверьков кратно 25', () => {
+    expect(homework(zoo(20, { sick: 4, medicines: 4 })).prize).not.toBeNull();
+    const medicine = homework(zoo(20, { sick: 5 }));
+    expect(medicine.reward.kind).toBe('medicine');
+    expect(medicine.prize).toBeNull();
+  });
+
+  it('хомяк за «Покормить хомяка» тоже даёт приз — в момент окончания таймера', () => {
+    const end = at(2026, 12, 8, 19);
+    const r = completeTask(zoo(21, { sick: 3 }), 'hamster', end, rng());
+    expect(r.reward.kind).toBe('animal');
+    expect(r.prize).toMatchObject({ kind: 'bed', createdAt: end });
+  });
+
+  it('50-й даёт и приз, и режим прогулки; призы копятся', () => {
+    const first = homework(zoo(24)).state;
+    const s = { ...first, animals: [...first.animals, ...Array.from({ length: 24 }, (_, i) => animal(300 + i))] };
+    const r = homework(s, now + 1000, 2);
+    expect(r.state.animals).toHaveLength(50);
+    expect(r.prize).not.toBeNull();
+    expect(r.state.prizes).toHaveLength(2);
+    expect(new Set(r.state.prizes.map((p) => p.id)).size).toBe(2);
+    expect(r.state.walkMode).toMatchObject({ completionId: r.prize!.completionId });
+  });
+
+  it('отмена 25-го зверька убирает его приз, где бы тот ни стоял; другие призы остаются', () => {
+    const r = homework(zoo(24));
+    const placed = placePrize(r.state, r.prize!.id, 0.3, 0.6);
+    const undone = undoLastReward(placed, now + 1000);
+    expect(undone.animals).toHaveLength(24);
+    expect(undone.prizes).toEqual([]);
+
+    const other = { ...r.prize!, id: 'p-debug', completionId: null };
+    const both = { ...placed, prizes: [other, ...placed.prizes] };
+    expect(undoLastReward(both, now + 1000).prizes).toEqual([other]);
+  });
+
+  it('отмена награды без приза призы не трогает', () => {
+    const r = homework(zoo(24));
+    const s = homework(r.state, now + 1000, 2).state;
+    expect(undoLastReward(s, now + 2000).prizes).toBe(s.prizes);
+  });
+
+  it('лежанку ставят и переставляют; вне 0..1 — к краю', () => {
+    const r = homework(zoo(24));
+    const before = frozen(r.state);
+    const id = r.prize!.id;
+    const placed = placePrize(before, id, 0.25, 0.75);
+    expect(placed.prizes[0]).toMatchObject({ x: 0.25, y: 0.75 });
+    expect(waitingPrize(placed)).toBeNull();
+    expect(placePrize(placed, id, -0.3, 1.4).prizes[0]).toMatchObject({ x: 0, y: 1 });
+    expect(errorCode(() => placePrize(before, 'нет', 0.5, 0.5))).toBe('no-prize');
+    expect(() => placePrize(before, id, Number.NaN, 0.5)).toThrow();
+    expect(migrate(placed)).toEqual(placed);
+  });
+
+  it('несколько непоставленных ждут по одной, по порядку выдачи', () => {
+    const base = zoo(0);
+    const p = (id: string, x: number | null) => ({ id, kind: 'bed' as const, completionId: null, createdAt: FIRST, x, y: x });
+    expect(waitingPrize({ ...base, prizes: [p('p1', 0.5), p('p2', null), p('p3', null)] })?.id).toBe('p2');
+    expect(waitingPrize({ ...base, prizes: [p('p1', 0.5)] })).toBeNull();
   });
 });

@@ -4,7 +4,8 @@
 //
 // Награда и лечение сохраняются ДО сцены: закрыть приложение посреди анимации — ничего не потерять.
 // Сцена только показывает уже случившееся. Пока идёт «Новый друг», новый зверёк в вольере скрыт;
-// пока идёт «Лекарство», аптечка показывает на одно лекарство меньше.
+// пока идёт «Лекарство», аптечка показывает на одно лекарство меньше; пока идёт «Лежанка», новая лежанка
+// не ждёт посреди вольера. Приз за 25-го зверька — сцена «Лежанка» сразу после «Новый друг».
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { findTask, type TaskId } from './config/tasks';
@@ -13,6 +14,7 @@ import {
   completeTask,
   healAnimal,
   moveAnimal,
+  placePrize,
   RuleError,
   timerEndsAt,
   undoableCompletion,
@@ -20,7 +22,7 @@ import {
   walkModeOn,
 } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
-import type { Animal, Reward, ZooState } from './model/types';
+import type { Animal, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
 import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
@@ -50,12 +52,14 @@ const CHECK_EVERY_MS = 60_000;
  */
 const AFTER_SCENE_MS = 450;
 
-/** Сцена в очереди. animalId — новый зверёк (adopt): он скрыт в вольере, пока сцена не кончится. */
+/**
+ * Сцена в очереди. hideId — новый зверёк (adopt) или приз (bed): он скрыт в вольере, пока сцена не кончится.
+ */
 interface QueuedScene {
   key: number;
   type: SceneType;
   animal: SceneAnimal | null;
-  animalId: string | null;
+  hideId: string | null;
 }
 
 const SCENE_SOUND: Record<SceneType, () => void> = {
@@ -148,12 +152,12 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     return saved;
   }
 
-  function playScene(type: SceneType, animal: Animal | null, hideAnimal: boolean) {
+  function playScene(type: SceneType, animal: Animal | null, hideId: string | null) {
     const item: QueuedScene = {
       key: ++sceneKey.current,
       type,
       animal: animal ? { species: animal.species, coloring: animal.coloring } : null,
-      animalId: hideAnimal && animal ? animal.id : null,
+      hideId,
     };
     setHealMode(false);
     setScenes((q) => [...q, item]);
@@ -169,14 +173,20 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     return performance.now() - sceneClosedAt.current < AFTER_SCENE_MS;
   }
 
-  /** Награда уже сохранена (commit вызван раньше), сцена только показывает её. */
-  function showReward(reward: Reward, after: ZooState) {
+  /** Награда (и приз) уже сохранены (commit вызван раньше), сцены только показывают их: сначала зверёк, потом приз. */
+  function showReward(reward: Reward, after: ZooState, prize: Prize | null) {
     if (reward.kind === 'medicine') {
-      playScene('medicine', null, false);
-      return;
+      playScene('medicine', null, null);
+    } else {
+      const animal = after.animals.find((a) => a.id === reward.animalId);
+      if (animal) playScene('adopt', animal, animal.id);
     }
-    const animal = after.animals.find((a) => a.id === reward.animalId);
-    if (animal) playScene('adopt', animal, true);
+    if (prize) showPrize(prize);
+  }
+
+  /** Новый приз: сцена, потом он ждёт посреди вольера, куда его поставят. */
+  function showPrize(prize: Prize) {
+    playScene('bed', null, prize.id);
   }
 
   /**
@@ -186,11 +196,11 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   function checkDays() {
     const t = clock.now();
     setNow(t);
-    const { state: next, reward } = catchUp(stateRef.current, t, Math.random);
+    const { state: next, reward, prize } = catchUp(stateRef.current, t, Math.random);
     void commit(next);
     if (reward) {
       playFinishMelody();
-      showReward(reward, next);
+      showReward(reward, next, prize);
     }
   }
 
@@ -205,9 +215,9 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
       if (task.timerSec !== null) {
         void commit(startTimer(stateRef.current, taskId, t));
       } else {
-        const { state: next, reward } = completeTask(stateRef.current, taskId, t, Math.random);
+        const { state: next, reward, prize } = completeTask(stateRef.current, taskId, t, Math.random);
         void commit(next);
-        showReward(reward, next);
+        showReward(reward, next, prize);
       }
     } catch (e) {
       // Кнопка уже должна быть неактивна; сюда попадаем только при гонке нажатий.
@@ -258,7 +268,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
       else throw e;
       return;
     }
-    playScene('heal', current, false);
+    playScene('heal', current, null);
   }
 
   /** Режим прогулки: зверька отвели на новое место (Enclosure зовёт сюда только в режиме). */
@@ -271,6 +281,19 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
       if (e instanceof RuleError) console.warn(e.message);
       else throw e;
     }
+  }
+
+  /**
+   * Лежанку ставят (ждала посреди вольера) или переставляют в режиме прогулки. Enclosure не зовёт сюда
+   * в режиме лечения.
+   */
+  function onPlacePrize(prize: Prize, x: number, y: number) {
+    if (justClosed()) return;
+    const s = stateRef.current;
+    const current = s.prizes.find((p) => p.id === prize.id);
+    // Поставленную переставляют только в режиме прогулки.
+    if (!current || (current.x !== null && !walkModeOn(s, clock.now()))) return;
+    void commit(placePrize(s, prize.id, x, y));
   }
 
   function onOpenSettings() {
@@ -367,7 +390,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     return () => clearTimeout(id);
   }, [walking, walkUntil, clockOffset]);
 
-  const hiddenIds = new Set(scenes.flatMap((s) => (s.animalId ? [s.animalId] : [])));
+  const hiddenIds = new Set(scenes.flatMap((s) => (s.hideId ? [s.hideId] : [])));
   // Лекарство «долетает» до аптечки в конце сцены: до этого счётчик показывает на одно меньше.
   const shownMedicines = Math.max(0, state.medicines - scenes.filter((s) => s.type === 'medicine').length);
   const sickCount = state.animals.filter((a) => a.sick).length;
@@ -392,6 +415,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         hiddenIds={hiddenIds}
         walkMode={walking}
         onMove={onMove}
+        prizes={state.prizes}
+        onPlacePrize={onPlacePrize}
       />
       {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}
 
@@ -423,6 +448,10 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           state={state}
           onClock={onClock}
           onChange={(next) => void commit(next)}
+          onPrize={(next, prize) => {
+            void commit(next);
+            showPrize(prize);
+          }}
           onReplace={onReplace}
           onLeave={() => void onLeaveDebug()}
         />

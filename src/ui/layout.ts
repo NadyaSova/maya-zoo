@@ -2,7 +2,9 @@
 // Точка зверька — его лапы (середина нижнего края рисунка): по ней считается и место, и порядок наложения.
 // Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
 // больше места до соседей и больше запаса до краёв вольера.
+// Лежанки (призы) — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
 
+import { BED } from '../art/points';
 import type { Rng } from '../logic/rng';
 
 export interface Box {
@@ -18,6 +20,8 @@ export interface Point {
 /** Где стоит или куда идёт зверёк и во сколько раз он крупнее хомяка (по умолчанию 1). */
 export interface Spot extends Point {
   s?: number;
+  /** Не двигается, когда соседей раздвигают (лежанка): отходят от него только другие. */
+  fixed?: boolean;
 }
 
 /** Где могут стоять лапы зверька, чтобы рисунок не вылезал за вольер и не заходил на забор. */
@@ -39,7 +43,20 @@ export interface Layout {
   homes: Point[];
   /** Как далеко от дома зверёк уходит. */
   radius: number;
+  /** Где может стоять лежанка: точка на подушке (начало координат BED). */
+  bedField: Field;
+  /** Поставленные лежанки — точка на подушке, в том же порядке, что и лежанки на входе. */
+  beds: Point[];
 }
+
+/**
+ * Лежанка среди зверьков — неподвижный сосед такого размера (в хомяках). Больше тигра (1.5): лежанка
+ * широкая и низкая (312 × 160 единиц рисунка хомяка, src/art/points.ts, BED), и с размером тигра хомяк сбоку
+ * заходил бы на её край. При 2.1 хомяку сбоку нужно 232 единицы до середины лежанки, двум лежанкам рядом — 315.
+ */
+export const BED_SPOT = 2.1;
+/** Сколько места лежанка занимает в вольере, в хомяках: как тигр (1.5²). Зверьки от этого мельче, как от тигра. */
+const BED_LOAD = 1.5 ** 2;
 
 /** Мельче зверьки не становятся, сколько бы их ни было. */
 export const MIN_SIZE = 70;
@@ -89,6 +106,25 @@ export function fieldFor(box: Box, size: number): Field {
   return { left, right, top, bottom };
 }
 
+/**
+ * Где может стоять точка на подушке лежанки (BED), чтобы лежанка не вылезала за вольер: по бокам — край рисунка
+ * с тенью, снизу — дно рамы над запасом bottomMargin, сверху — как у хомяка (над подушкой лежит зверёк).
+ */
+export function bedField(box: Box, size: number): Field {
+  const k = size / 200;
+  const left = -BED.left * k;
+  const right = Math.max(left, box.w - BED.right * k);
+  const bottom = box.h - bottomMargin(box.h) - BED.base * k;
+  const top = Math.min(bottom, fieldFor(box, size).top);
+  return { left, right, top, bottom };
+}
+
+/** Точка в вольере → доли 0..1 поля (обратно placeIn). Поле в точку — середина. Вне поля — за 0..1. */
+export function shareIn(p: Point, f: Field): Point {
+  const share = (v: number, lo: number, hi: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
+  return { x: share(p.x, f.left, f.right), y: share(p.y, f.top, f.bottom) };
+}
+
 /** Сохранённое место (доли 0..1) → точка в вольере. */
 export function placeIn(x: number, y: number, f: Field): Point {
   return { x: f.left + x * (f.right - f.left), y: f.top + y * (f.bottom - f.top) };
@@ -102,6 +138,7 @@ function pairNeed(a = 1, b = 1): number {
 /**
  * Раздвигает точки, чтобы зверьки не налезали друг на друга: паре хомяков нужно GAP_X × GAP_Y размеров
  * (эллипс), паре покрупнее — больше, по среднему размеру пары. fields — поле каждой точки (или одно на всех).
+ * Неподвижные точки (fixed) остаются на месте и к полю не прижимаются.
  * Детерминировано: одни и те же точки — тот же результат. Если места не хватает, возвращает лучшее, что получилось.
  */
 export function spread(
@@ -114,7 +151,7 @@ export function spread(
   const sy = size * GAP_Y;
   const fieldOf = (i: number): Field => ('left' in fields ? fields : fields[i]!);
   // В этих единицах паре хомяков нужно расстояние 1 во все стороны.
-  const p = points.map((q) => ({ x: q.x / sx, y: q.y / sy, s: q.s ?? 1 }));
+  const p = points.map((q) => ({ x: q.x / sx, y: q.y / sy, s: q.s ?? 1, fixed: q.fixed ?? false }));
   const lo = p.map((_, i) => ({ x: fieldOf(i).left / sx, y: fieldOf(i).top / sy }));
   const hi = p.map((_, i) => ({ x: fieldOf(i).right / sx, y: fieldOf(i).bottom / sy }));
   for (let round = 0; round < maxRounds; round++) {
@@ -123,6 +160,7 @@ export function spread(
       for (let j = i + 1; j < p.length; j++) {
         const a = p[i]!;
         const b = p[j]!;
+        if (a.fixed && b.fixed) continue;
         const need = pairNeed(a.s, b.s);
         let dx = b.x - a.x;
         let dy = b.y - a.y;
@@ -137,15 +175,21 @@ export function spread(
           dx /= d;
           dy /= d;
         }
-        const push = (need - d) / 2 + 1e-3;
-        a.x -= dx * push;
-        a.y -= dy * push;
-        b.x += dx * push;
-        b.y += dy * push;
+        // От неподвижного соседа второй отходит на всё расстояние, иначе каждый — на половину.
+        const push = (need - d) / (a.fixed || b.fixed ? 1 : 2) + 1e-3;
+        if (!a.fixed) {
+          a.x -= dx * push;
+          a.y -= dy * push;
+        }
+        if (!b.fixed) {
+          b.x += dx * push;
+          b.y += dy * push;
+        }
         moved = true;
       }
     }
     p.forEach((q, i) => {
+      if (q.fixed) return;
       q.x = clamp(q.x, lo[i]!.x, hi[i]!.x);
       q.y = clamp(q.y, lo[i]!.y, hi[i]!.y);
     });
@@ -203,18 +247,33 @@ export function freeWanderTarget(
 /**
  * Всё для вольера сразу: размер, поля, дома (раздвинутые) и радиус прогулки.
  * scale — во сколько раз зверёк крупнее хомяка (по умолчанию 1).
+ * beds — места поставленных лежанок (доли 0..1 поля лежанки). Лежанки раздвигаются только между собой,
+ * дома зверьков — от лежанок (лежанка — неподвижный сосед размера BED_SPOT).
  */
-export function layoutAnimals(animals: readonly { x: number; y: number; scale?: number }[], box: Box): Layout {
-  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0);
+export function layoutAnimals(
+  animals: readonly { x: number; y: number; scale?: number }[],
+  box: Box,
+  beds: readonly { x: number; y: number }[] = [],
+): Layout {
+  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0) + beds.length * BED_LOAD;
   const size = animalSize(load, box);
   const field = fieldFor(box, size);
   const fields = animals.map((a) => (a.scale && a.scale !== 1 ? fieldFor(box, size * a.scale) : field));
-  const homes = spread(
-    animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
+  const bf = bedField(box, size);
+  const bedPoints = spread(
+    beds.map((b) => ({ ...placeIn(b.x, b.y, bf), s: BED_SPOT })),
     size,
-    fields,
+    bf,
   );
-  return { size, field, fields, homes, radius: wanderRadius(load, size, field) };
+  const homes = spread(
+    [
+      ...animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
+      ...bedPoints.map((b) => ({ ...b, s: BED_SPOT, fixed: true })),
+    ],
+    size,
+    [...fields, ...bedPoints.map(() => bf)],
+  ).slice(0, animals.length);
+  return { size, field, fields, homes, radius: wanderRadius(load, size, field), bedField: bf, beds: bedPoints };
 }
 
 function clamp(v: number, lo: number, hi: number): number {

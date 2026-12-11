@@ -1,14 +1,14 @@
 // Отладочная панель: видна только в отладочном режиме (storage/debugMode.ts), в левом нижнем углу,
-// поверх вольера и экрана таймера. Переводит часы приложения, добавляет зверьков, болезни и лекарства,
+// поверх вольера и экрана таймера. Переводит часы приложения, добавляет зверьков, болезни, лекарства и лежанку,
 // стирает отладочный зоопарк или берёт копию настоящего. Настоящий зоопарк отсюда не меняется.
 // Оранжевая рамка по краю экрана — чтобы не отдать планшет Майе, забыв выйти из отладки.
 
 import { useEffect, useState } from 'preact/hooks';
 import * as clock from '../logic/clock';
 import { dayKey } from '../logic/days';
-import { addMedicine, addTestAnimals, makeSick, startWalkMode } from '../logic/debug';
+import { addMedicine, addPrize, addTestAnimals, makeSick, startWalkMode } from '../logic/debug';
 import { createInitialState } from '../model/state';
-import type { ZooState } from '../model/types';
+import type { Prize, ZooState } from '../model/types';
 import { readRealZoo } from '../storage/debugMode';
 import { ask, tell } from './confirm';
 import { plural } from './plural';
@@ -19,6 +19,8 @@ interface Props {
   onClock: (offset: number) => void;
   /** Новое состояние (зверьки, болезни, лекарства). */
   onChange: (next: ZooState) => void;
+  /** Новое состояние с новым призом: дальше сцена приза, как после настоящего. */
+  onPrize: (next: ZooState, prize: Prize) => void;
   /** Зоопарк целиком заменён: стёрт или взят настоящий. */
   onReplace: (next: ZooState) => void;
   onLeave: () => void;
@@ -34,7 +36,7 @@ function timeText(t: number): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${WEEKDAYS[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function DebugPanel({ state, onClock, onChange, onReplace, onLeave }: Props) {
+export function DebugPanel({ state, onClock, onChange, onPrize, onReplace, onLeave }: Props) {
   const [open, setOpen] = useState(true);
   const [t, setT] = useState(clock.now());
   useEffect(() => {
@@ -114,6 +116,15 @@ export function DebugPanel({ state, onClock, onChange, onReplace, onLeave }: Pro
             </button>
             <button type="button" onClick={() => onChange(startWalkMode(state, clock.now()))}>
               прогулка на час
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const { state: next, prize } = addPrize(state, 'bed', clock.now(), Math.random);
+                onPrize(next, prize);
+              }}
+            >
+              + лежанка
             </button>
             <button type="button" onClick={() => void onTakeReal()}>
               взять настоящий

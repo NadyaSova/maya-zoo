@@ -154,6 +154,50 @@ body {
   transform: scaleX(-1);
 }
 
+/* Лежанка в вольере (Enclosure.tsx, ZooBed): два слоя — задний бортик с подушкой и передний бортик.
+   Нажимается только в режиме прогулки (выбрать и переставить), иначе нажатия проходят на траву. */
+.zoo-bed {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.zoo-bed svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zoo-bed-part {
+  transform-origin: 50% 95%; /* дно рамы, BED.base */
+}
+
+.walk-mode .zoo-bed-selectable svg > * {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+
+/* Лежанка ждёт, куда её поставят: мягко пульсирует в сиянии посреди вольера */
+.zoo-bed-waiting > .zoo-bed-part {
+  animation: bed-wait 1.2s ease-in-out infinite alternate;
+}
+
+.zoo-bed-waiting > .zoo-halo {
+  animation: heal-halo 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes bed-wait {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.07);
+  }
+}
+
 /* Переваливается на ходу; больной — медленно */
 .zoo-walk {
   animation: zoo-waddle 0.32s ease-in-out infinite alternate;
@@ -490,7 +534,8 @@ body {
   pointer-events: none;
 }
 
-.heal-mode .zoo-animal:not(.zoo-sick) {
+.heal-mode .zoo-animal:not(.zoo-sick),
+.heal-mode .zoo-bed {
   opacity: 0.45;
 }
 

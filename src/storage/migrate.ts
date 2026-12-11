@@ -1,6 +1,7 @@
 // Приведение сохранённого или импортированного состояния к текущему формату и строгая проверка.
 // Вызывается при загрузке из базы и при импорте копии.
 
+import { isPrizeKind } from '../config/prizes';
 import { findColoring, isSpeciesId } from '../config/species';
 import { isTaskId } from '../config/tasks';
 import { STATE_VERSION } from '../model/state';
@@ -11,6 +12,7 @@ import type {
   Completion,
   DayKey,
   HealEvent,
+  Prize,
   Reward,
   SicknessEvent,
   UndoEvent,
@@ -46,6 +48,8 @@ const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   2: (s) => ({ ...s, version: 3, walkMode: null, walkBonus: true }),
   // 4: отменённый зверёк придёт снова — следующего зверька пока никто не ждёт.
   3: (s) => ({ ...s, version: 4, nextAnimal: null }),
+  // 5: призы за каждые 25 зверьков. Зоопарк, который уже был, призов ещё не получал.
+  4: (s) => ({ ...s, version: 5, prizes: [] }),
 };
 
 export function migrate(raw: unknown): ZooState {
@@ -73,6 +77,8 @@ function checkState(s: Raw): ZooState {
   const animals = list(s.animals, 'animals', checkAnimal);
   const ids = new Set(animals.map((a) => a.id));
   if (ids.size !== animals.length) fail('animals: повторяются id');
+  const prizes = list(s.prizes, 'prizes', checkPrize);
+  if (new Set(prizes.map((p) => p.id)).size !== prizes.length) fail('prizes: повторяются id');
 
   return {
     version: STATE_VERSION,
@@ -88,6 +94,24 @@ function checkState(s: Raw): ZooState {
     walkMode: s.walkMode === null ? null : checkWalkMode(s.walkMode),
     walkBonus: s.walkBonus,
     nextAnimal: s.nextAnimal === null ? null : checkLook(s.nextAnimal),
+    prizes,
+  };
+}
+
+function checkPrize(v: Raw, where: string): Prize {
+  if (!isId(v.id)) fail(`${where}.id`);
+  if (!isPrizeKind(v.kind)) fail(`${where}.kind`);
+  if (v.completionId !== null && !isId(v.completionId)) fail(`${where}.completionId`);
+  if (!isTime(v.createdAt)) fail(`${where}.createdAt`);
+  const placed = v.x !== null || v.y !== null;
+  if (placed && (!isUnit(v.x) || !isUnit(v.y))) fail(`${where}: x, y — оба null или оба в 0..1`);
+  return {
+    id: v.id,
+    kind: v.kind,
+    completionId: v.completionId,
+    createdAt: v.createdAt,
+    x: placed ? (v.x as number) : null,
+    y: placed ? (v.y as number) : null,
   };
 }
 

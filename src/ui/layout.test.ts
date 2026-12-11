@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../logic/rng';
+import { BED } from '../art/points';
 import {
   animalSize,
+  BED_SPOT,
+  bedField,
+  bottomMargin,
   fieldFor,
   freeWanderTarget,
   HOME_GAP,
   isClear,
   layoutAnimals,
   MIN_SIZE,
+  placeIn,
+  shareIn,
+  spread,
   wanderTarget,
   type Box,
   type Field,
@@ -170,5 +177,82 @@ describe('freeWanderTarget', () => {
       y: home.y + Math.sin((i / 24) * 2 * Math.PI) * 20,
     }));
     expect(freeWanderTarget(home, 60, f, [...ring, home], size, HOME_GAP, createRng(1))).toBeNull();
+  });
+});
+
+describe('лежанки в вольере', () => {
+  /** Вольер на планшете 1204×681: без панели заданий. */
+  const TABLET: Box = { w: 1000, h: 681 };
+  const BEDS = [
+    { x: 0.2, y: 0.3 },
+    { x: 0.8, y: 0.5 },
+    { x: 0.4, y: 0.9 },
+  ];
+
+  it('лежанка не вылезает за вольер и не уходит под нижний запас', () => {
+    for (const size of [MIN_SIZE, 120, 170]) {
+      const f = bedField(TABLET, size);
+      const k = size / 200;
+      expect(f.left + BED.left * k).toBeGreaterThanOrEqual(-1e-9);
+      expect(f.right + BED.right * k).toBeLessThanOrEqual(TABLET.w + 1e-9);
+      expect(f.bottom + BED.base * k).toBeLessThanOrEqual(TABLET.h - bottomMargin(TABLET.h) + 1e-9);
+      expect(f.top).toBeGreaterThanOrEqual(TABLET.h * 0.1);
+    }
+  });
+
+  it('место — доли поля лежанки, туда и обратно', () => {
+    const f = bedField(TABLET, 100);
+    const p = placeIn(0.25, 0.75, f);
+    expect(shareIn(p, f).x).toBeCloseTo(0.25);
+    expect(shareIn(p, f).y).toBeCloseTo(0.75);
+  });
+
+  it('лежанки стоят там, где их поставили, а дома 30 зверьков — не на лежанках', () => {
+    for (const seed of [1, 2, 3]) {
+      const { size, homes, beds, bedField: bf } = layoutAnimals(randomPlaces(30, seed), TABLET, BEDS);
+      expect(beds).toHaveLength(3);
+      beds.forEach((b, i) => {
+        const placed = placeIn(BEDS[i]!.x, BEDS[i]!.y, bf);
+        expect(b.x).toBeCloseTo(placed.x);
+        expect(b.y).toBeCloseTo(placed.y);
+      });
+      const bedSpots = beds.map((b) => ({ ...b, s: BED_SPOT }));
+      for (const h of homes) expect(isClear(h, bedSpots, size * 0.99, HOME_GAP)).toBe(true);
+    }
+  });
+
+  it('лежанки в одном месте расходятся, но остаются в вольере', () => {
+    const { beds, bedField: bf, size } = layoutAnimals([], TABLET, [BEDS[0]!, BEDS[0]!, BEDS[0]!]);
+    for (let i = 0; i < 3; i++) {
+      expect(inField(beds[i]!, bf)).toBe(true);
+      for (let j = i + 1; j < 3; j++) {
+        const dx = (beds[i]!.x - beds[j]!.x) / (size * 0.75);
+        const dy = (beds[i]!.y - beds[j]!.y) / (size * 0.55);
+        expect(Math.hypot(dx, dy)).toBeGreaterThan(BED_SPOT - 0.01);
+      }
+    }
+  });
+
+  it('лежанка занимает место: зверьки мельче', () => {
+    const places = randomPlaces(20, 5);
+    expect(layoutAnimals(places, TABLET, BEDS).size).toBeLessThan(layoutAnimals(places, TABLET).size);
+  });
+
+  it('прогулка не выбирает точку на лежанке', () => {
+    const size = 100;
+    const f = fieldFor(TABLET, size);
+    const bed = { x: 500, y: 400, s: BED_SPOT };
+    const rng = createRng(9);
+    for (let i = 0; i < 200; i++) {
+      const t = freeWanderTarget({ x: 480, y: 420 }, 120, f, [bed], size, HOME_GAP, rng);
+      if (t) expect(isClear(t, [bed], size, HOME_GAP)).toBe(true);
+    }
+  });
+
+  it('неподвижная точка не двигается, другие отходят от неё на всё расстояние', () => {
+    const f = fieldFor(TABLET, 100);
+    const [fixed, free] = spread([{ x: 500, y: 400, s: BED_SPOT, fixed: true }, { x: 505, y: 400 }], 100, f);
+    expect(fixed).toEqual({ x: 500, y: 400 });
+    expect(Math.hypot((free!.x - 500) / 75, (free!.y - 400) / 55)).toBeGreaterThan((BED_SPOT + 1) / 2 - 0.01);
   });
 });

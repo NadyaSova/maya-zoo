@@ -1,17 +1,18 @@
-// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки. SPEC.md, разделы «Задания»,
-// «Пропуски и болезнь», «Награда и лечение» и «Режим прогулки». Чистые функции: время (now) и случайность (rng) приходят параметрами,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки, призы. SPEC.md, разделы «Задания»,
+// «Пропуски и болезнь», «Награда и лечение», «Режим прогулки» и «Призы за каждые 25 зверьков». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
+import { PRIZE_EVERY, PRIZES } from '../config/prizes';
 import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
-import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Reward, SicknessEvent, ZooState } from '../model/types';
+import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
 import { pickFrom, pickWeighted, type Rng } from './rng';
 
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
 export class RuleError extends Error {
   constructor(
-    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo',
+    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo' | 'no-prize',
     message: string,
   ) {
     super(message);
@@ -89,13 +90,15 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
  * Если таймер был запущен для этого задания, он снимается.
  * Новый зверёк включает режим прогулки на час от now, если зверьков стало кратно WALK_MODE_EVERY
  * или есть разовый подарок walkBonus и день награды не раньше WALK_BONUS_FROM (подарок тратится).
+ * Новый зверёк, после которого зверьков стало кратно PRIZE_EVERY, приносит приз (prize в результате):
+ * он ещё не поставлен и ждёт посреди вольера.
  */
 export function completeTask(
   state: ZooState,
   taskId: TaskId,
   now: number,
   rng: Rng,
-): { state: ZooState; reward: Reward } {
+): { state: ZooState; reward: Reward; prize: Prize | null } {
   const task = findTask(taskId);
   if (!task) throw new RuleError('unknown-task', `Неизвестное задание: ${taskId}`);
   if (!canComplete(state, taskId, now)) throw new RuleError('already-done', `Задание ${taskId} сегодня уже выполнено`);
@@ -129,6 +132,7 @@ export function completeTask(
 
   const gift = s.walkBonus && completion.day >= WALK_BONUS_FROM;
   const walkStarts = reward.kind === 'animal' && (gift || animals.length % WALK_MODE_EVERY === 0);
+  const prize = reward.kind === 'animal' && animals.length % PRIZE_EVERY === 0 ? newPrize(s, completion.id, now, rng) : null;
 
   return {
     state: {
@@ -140,9 +144,40 @@ export function completeTask(
       walkMode: walkStarts ? { until: now + WALK_MODE_MS, completionId: completion.id, bonus: gift } : s.walkMode,
       walkBonus: gift && walkStarts ? false : s.walkBonus,
       nextAnimal,
+      prizes: prize ? [...s.prizes, prize] : s.prizes,
     },
     reward,
+    prize,
   };
+}
+
+/**
+ * Новый приз, ещё не поставленный: вид — равновероятно из каталога призов (src/config/prizes.ts).
+ * completionId — за какое выполнение (null — в отладке).
+ */
+export function newPrize(state: ZooState, completionId: string | null, now: number, rng: Rng): Prize {
+  const kind = pickFrom(PRIZES, rng).id;
+  const id = newId('p', now, rng, new Set(state.prizes.map((p) => p.id)));
+  return { id, kind, completionId, createdAt: now, x: null, y: null };
+}
+
+/**
+ * Ставит или переставляет приз: x, y — доли 0..1 поля лежанки в вольере (вне 0..1 — прижимаются к краю).
+ * Режим прогулки не проверяется: это дело интерфейса. В историю не записывается.
+ */
+export function placePrize(state: ZooState, prizeId: string, x: number, y: number): ZooState {
+  const index = state.prizes.findIndex((p) => p.id === prizeId);
+  const prize = state.prizes[index];
+  if (!prize) throw new RuleError('no-prize', `Нет приза ${prizeId}`);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`Место не число: ${x}, ${y}`);
+  const prizes = [...state.prizes];
+  prizes[index] = { ...prize, x: unit(x), y: unit(y) };
+  return { ...state, prizes };
+}
+
+/** Первый ещё не поставленный приз (он ждёт посреди вольера) или null. */
+export function waitingPrize(state: ZooState): Prize | null {
+  return state.prizes.find((p) => p.x === null) ?? null;
 }
 
 /** Режим прогулки включается новым зверьком, когда зверьков становится 10, 20, 30… */
@@ -166,7 +201,6 @@ export function moveAnimal(state: ZooState, animalId: string, x: number, y: numb
   const animal = state.animals[index];
   if (!animal) throw new RuleError('no-animal', `Нет зверька ${animalId}`);
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`Место не число: ${x}, ${y}`);
-  const unit = (v: number) => Math.min(1, Math.max(0, v));
   const animals = [...state.animals];
   animals[index] = { ...animal, x: unit(x), y: unit(y) };
   return { ...state, animals };
@@ -196,6 +230,7 @@ export function undoableCompletion(state: ZooState): Completion | null {
  * выполнение удаляется из истории и записывается в undoEvents. Если этот зверёк включил режим прогулки,
  * режим выключается, а потраченный на него разовый подарок (walkBonus) возвращается.
  * Вид и раскраска отменённого зверька запоминаются (nextAnimal): следующий новый зверёк будет таким же.
+ * Приз, который принёс этот зверёк, пропадает, где бы он ни стоял.
  */
 export function undoLastReward(state: ZooState, now: number): ZooState {
   const completion = undoableCompletion(state);
@@ -214,6 +249,9 @@ export function undoLastReward(state: ZooState, now: number): ZooState {
     walkMode: walkUndone ? null : walk,
     walkBonus: state.walkBonus || (walkUndone && walk.bonus),
     nextAnimal: undoneAnimal ? { species: undoneAnimal.species, coloring: undoneAnimal.coloring } : state.nextAnimal,
+    prizes: state.prizes.some((p) => p.completionId === completion.id)
+      ? state.prizes.filter((p) => p.completionId !== completion.id)
+      : state.prizes,
   };
 }
 
@@ -298,6 +336,11 @@ function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesI
     x: rng(),
     y: rng(),
   };
+}
+
+/** Доля 0..1: всё, что за краем, прижимается к краю. */
+function unit(v: number): number {
+  return Math.min(1, Math.max(0, v));
 }
 
 /** Уникальный id: префикс, время и случайный хвост. */

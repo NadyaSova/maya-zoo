@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../model/state';
 import { migrate } from '../storage/migrate';
-import { addMedicine, addTestAnimals, makeSick } from './debug';
+import { addMedicine, addPrize, addTestAnimals, makeSick } from './debug';
 import { createRng } from './rng';
 
 const NOW = new Date(2026, 11, 1, 12, 0).getTime();
@@ -52,5 +52,20 @@ describe('addMedicine', () => {
     expect(after.completions).toEqual([]);
     expect(() => migrate(after)).not.toThrow();
     expect(() => addMedicine(s, -1)).toThrow();
+  });
+});
+
+describe('addPrize', () => {
+  it('лежанка без награды: не поставлена, без выполнения; история не меняется', () => {
+    const before = createInitialState(NOW);
+    const { state, prize } = addPrize(before, 'bed', NOW, createRng(1));
+    expect(prize).toMatchObject({ kind: 'bed', completionId: null, createdAt: NOW, x: null, y: null });
+    expect(state.prizes).toEqual([prize]);
+    expect(state.completions).toEqual([]);
+    expect(before.prizes).toEqual([]);
+    const second = addPrize(state, 'bed', NOW, createRng(1));
+    expect(second.state.prizes).toHaveLength(2);
+    expect(second.prize.id).not.toBe(prize.id);
+    expect(migrate(second.state)).toEqual(second.state);
   });
 });

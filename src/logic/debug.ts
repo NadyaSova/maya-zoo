@@ -1,11 +1,12 @@
-// Отладка: тестовые зверьки и болезнь без пропусков. Не правила игры — история (completions,
+// Отладка: тестовые зверьки, болезнь без пропусков, лекарства, режим прогулки и лежанка без награды. Не правила игры — история (completions,
 // sicknessEvents) не меняется, чтобы статистика не показывала выдуманных выполнений и пропусков.
 // Используется из консоли (window.mayaZoo) и из отладочной панели (src/ui/DebugPanel.tsx).
 
-import type { Animal, ZooState } from '../model/types';
+import type { PrizeKind } from '../config/prizes';
+import type { Animal, Prize, ZooState } from '../model/types';
 import { dayKey } from './days';
 import { pickFrom, type Rng } from './rng';
-import { allowedSpecies, rollColoring, WALK_MODE_MS } from './rules';
+import { allowedSpecies, newPrize, rollColoring, WALK_MODE_MS } from './rules';
 
 /** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies, rollColoring), случайное место. */
 export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
@@ -54,6 +55,12 @@ export function makeSick(state: ZooState, n: number, now: number, rng: Rng): Zoo
 export function addMedicine(state: ZooState, n: number): ZooState {
   checkCount(n);
   return { ...state, medicines: state.medicines + n };
+}
+
+/** Приз без награды (completionId null): не поставлен, ждёт посреди вольера, как настоящий. */
+export function addPrize(state: ZooState, kind: PrizeKind, now: number, rng: Rng): { state: ZooState; prize: Prize } {
+  const prize = { ...newPrize(state, null, now, rng), kind };
+  return { state: { ...state, prizes: [...state.prizes, prize] }, prize };
 }
 
 /** Включает режим прогулки на час от now, без награды. */

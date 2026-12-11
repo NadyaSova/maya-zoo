@@ -4,7 +4,7 @@
 // Чистые функции: время (now) и случайность (rng) приходят параметрами, входное состояние не меняется.
 
 import { findTask, type TaskId } from '../config/tasks';
-import type { Reward, ZooState } from '../model/types';
+import type { Prize, Reward, ZooState } from '../model/types';
 import type { Rng } from './rng';
 import { canComplete, completeTask, processMissedDays, RuleError, timerEndsAt } from './rules';
 
@@ -52,22 +52,29 @@ export function clockText(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+/** Итог проверки таймера: награда и приз (completeTask), если таймер закончился и засчитан. */
+export interface Settled {
+  state: ZooState;
+  reward: Reward | null;
+  prize: Prize | null;
+}
+
 /**
  * Закончившийся таймер засчитывается в момент окончания, а не в момент, когда приложение это заметило:
  * душ, законченный вчера в 23:59, — вчерашний. Таймер ещё идёт или его нет — ничего не меняется.
  * Если задание в день окончания уже выполнено (например, из копии с другого устройства), таймер
  * просто снимается без награды.
  */
-export function settleTimer(state: ZooState, now: number, rng: Rng): { state: ZooState; reward: Reward | null } {
+export function settleTimer(state: ZooState, now: number, rng: Rng): Settled {
   const t = state.activeTimer;
-  if (!t) return { state, reward: null };
+  if (!t) return { state, reward: null, prize: null };
   const end = timerEndsAt(t);
-  if (end > now) return { state, reward: null };
+  if (end > now) return { state, reward: null, prize: null };
   try {
     return completeTask(state, t.taskId, end, rng);
   } catch (e) {
     if (e instanceof RuleError && (e.code === 'already-done' || e.code === 'unknown-task')) {
-      return { state: { ...state, activeTimer: null }, reward: null };
+      return { state: { ...state, activeTimer: null }, reward: null, prize: null };
     }
     throw e;
   }
@@ -77,7 +84,7 @@ export function settleTimer(state: ZooState, now: number, rng: Rng): { state: Zo
  * Проверка при запуске, при возвращении в приложение и раз в минуту.
  * Порядок важен: сначала засчитать закончившийся таймер (в день его окончания), потом пропуски.
  */
-export function catchUp(state: ZooState, now: number, rng: Rng): { state: ZooState; reward: Reward | null } {
+export function catchUp(state: ZooState, now: number, rng: Rng): Settled {
   const settled = settleTimer(state, now, rng);
-  return { state: processMissedDays(settled.state, now, rng), reward: settled.reward };
+  return { ...settled, state: processMissedDays(settled.state, now, rng) };
 }
