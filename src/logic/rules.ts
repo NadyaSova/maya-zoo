@@ -90,8 +90,8 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
  * Если таймер был запущен для этого задания, он снимается.
  * Новый зверёк включает режим прогулки на час от now, если зверьков стало кратно WALK_MODE_EVERY
  * или есть разовый подарок walkBonus и день награды не раньше WALK_BONUS_FROM (подарок тратится).
- * Новый зверёк, после которого зверьков стало кратно PRIZE_EVERY, приносит приз (prize в результате):
- * он ещё не поставлен и ждёт посреди вольера.
+ * Новый зверёк приносит приз (prize в результате), если с ним призов за зверьков меньше, чем положено
+ * (prizeOwed): обычно это 25-й, 50-й, 75-й… Приз ещё не поставлен и ждёт посреди вольера.
  */
 export function completeTask(
   state: ZooState,
@@ -132,7 +132,7 @@ export function completeTask(
 
   const gift = s.walkBonus && completion.day >= WALK_BONUS_FROM;
   const walkStarts = reward.kind === 'animal' && (gift || animals.length % WALK_MODE_EVERY === 0);
-  const prize = reward.kind === 'animal' && animals.length % PRIZE_EVERY === 0 ? newPrize(s, completion.id, now, rng) : null;
+  const prize = reward.kind === 'animal' && prizeOwed(s.prizes, animals.length) ? newPrize(s, completion.id, now, rng) : null;
 
   return {
     state: {
@@ -149,6 +149,16 @@ export function completeTask(
     reward,
     prize,
   };
+}
+
+/**
+ * Положен ли приз при animalCount зверьках: призов за зверьков (не отладочных, completionId не null)
+ * меньше, чем animalCount / PRIZE_EVERY (целая часть). Так пропущенный приз приходит со следующим зверьком:
+ * у Майи было 25 зверьков до появления призов — приз принёс 26-й, а дальше снова 50-й, 75-й…
+ */
+export function prizeOwed(prizes: readonly Prize[], animalCount: number): boolean {
+  const earned = prizes.filter((p) => p.completionId !== null).length;
+  return earned < Math.floor(animalCount / PRIZE_EVERY);
 }
 
 /**

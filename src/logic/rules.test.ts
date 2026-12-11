@@ -16,6 +16,7 @@ import {
   MAX_SPECIES_GAP,
   moveAnimal,
   placePrize,
+  prizeOwed,
   processMissedDays,
   rollColoring,
   RuleError,
@@ -767,17 +768,45 @@ describe('призы за каждые 25 зверьков', () => {
   const now = at(2026, 12, 2, 18);
   const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed));
 
-  it('24-й → 25-й зверёк даёт лежанку, ещё не поставленную; 25-й → 26-й — нет', () => {
+  it('24-й → 25-й зверёк даёт лежанку, ещё не поставленную; следующий — нет', () => {
     const r = homework(zoo(24));
     expect(r.prize).toMatchObject({ kind: 'bed', completionId: r.state.completions[0]!.id, createdAt: now, x: null, y: null });
     expect(r.state.prizes).toEqual([r.prize]);
     expect(waitingPrize(r.state)).toEqual(r.prize);
     expect(migrate(r.state)).toEqual(r.state);
-    for (const n of [25, 23, 0]) {
+    const next = homework(r.state, now + 1000, 2);
+    expect(next.prize).toBeNull();
+    expect(next.state.prizes).toBe(r.state.prizes);
+    for (const n of [23, 0]) {
       const plain = homework(zoo(n));
       expect(plain.prize).toBeNull();
       expect(plain.state.prizes).toEqual([]);
     }
+  });
+
+  it('пропущенный приз приносит следующий зверёк, дальше — снова 50-й', () => {
+    // У Майи 25 зверьков появились раньше призов: приз принёс 26-й.
+    const late = homework(zoo(25));
+    expect(late.prize).not.toBeNull();
+    expect(late.state.prizes).toEqual([late.prize]);
+    let s = late.state;
+    for (let i = 0; i < 23; i++) {
+      const r = homework({ ...s, completions: [] }, now + 1000 * (i + 1), i + 2);
+      expect(r.prize).toBeNull();
+      s = r.state;
+    }
+    expect(s.animals).toHaveLength(49);
+    const fiftieth = homework({ ...s, completions: [] }, now + 100_000, 50);
+    expect(fiftieth.prize).not.toBeNull();
+    expect(fiftieth.state.prizes).toHaveLength(2);
+  });
+
+  it('отладочный приз не засчитывается', () => {
+    const debugPrize = { ...homework(zoo(24)).prize!, id: 'p-debug', completionId: null };
+    const r = homework({ ...zoo(24), prizes: [debugPrize] });
+    expect(r.prize).not.toBeNull();
+    expect(prizeOwed([debugPrize], 25)).toBe(true);
+    expect(prizeOwed([{ ...debugPrize, completionId: 'c1' }], 26)).toBe(false);
   });
 
   it('больные считаются; лекарство приза не даёт, даже если зверьков кратно 25', () => {
