@@ -1,11 +1,14 @@
 // Страница «На рассмотрении»: крупно только то, что сейчас правится. Общая галерея — gallery.html.
 // Только для разработки: npm run dev → http://localhost:5180/review.html. В сборку не попадает.
-// Сейчас: тигр (шаг 10) и размеры видов друг относительно друга.
+// Сейчас: лежанка (шаг 12) — каждый вид лежит в ней в размерах вольера; ниже — тигр и размеры видов.
 
 import { render } from 'preact';
 import { SPECIES } from '../config/species';
-import { Animal } from '../art/Animal';
+import { Animal, AnimalArt } from '../art/Animal';
+import { Bed, BedBack, BedFront } from '../art/bed';
 import { POSES, type Pose } from '../art/common';
+import { HeartShape } from '../art/heart';
+import { ART_POINTS, BED, bedHeartSpot } from '../art/points';
 
 const POSE_TITLE: Record<Pose, string> = { stand: 'стоит', lie: 'лежит', held: 'на руках' };
 /** Вид, который сейчас рисуется. */
@@ -16,11 +19,66 @@ const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здо�
 /** Высота строки «рядом на траве», px: столько занимает хомяк; остальные — в size раз больше. */
 const ROW = 150;
 
+/** Лежанка со зверьком (или пустая) своим <svg>: hamster — сколько px хомяк, как в вольере. */
+function BedPicture({ species, coloring, hamster, heart = true }: { species?: (typeof SPECIES)[number]; coloring?: string; hamster: number; heart?: boolean }) {
+  const w = BED.right - BED.left;
+  const top = BED.top - 130;
+  const h = BED.bottom - top;
+  const k = hamster / 200;
+  const pts = species && ART_POINTS[species.id];
+  const spot = species && bedHeartSpot(species.id);
+  return (
+    <svg viewBox={`${BED.left} ${top} ${w} ${h}`} style={{ width: `${w * k}px`, height: `${h * k}px` }}>
+      {species && pts ? (
+        <>
+          <BedBack />
+          <g transform={`scale(${species.size}) translate(${-pts.lieCenter.x} ${-pts.lieBottom})`}>
+            <AnimalArt species={species.id} coloring={coloring ?? species.colorings[0]!.id} pose="lie" />
+          </g>
+          <BedFront />
+          {heart && spot && (
+            <g transform={`translate(${spot.x} ${spot.y}) scale(1.4)`}>
+              <HeartShape />
+            </g>
+          )}
+        </>
+      ) : (
+        <Bed />
+      )}
+    </svg>
+  );
+}
+
 function Review() {
   return (
     <main class="r">
-      <h1>На рассмотрении: {subject.title.toLowerCase()}</h1>
+      <h1>На рассмотрении: лежанка</h1>
       <p class="r-muted">Только для разработки. Правки в src/art/ видны здесь сразу, без перезагрузки.</p>
+
+      <section>
+        <h2>В лежанке, крупно</h2>
+        <div class="r-lawn r-beds">
+          <BedPicture hamster={ROW} />
+          {SPECIES.map((s) => (
+            <BedPicture key={s.id} species={s} hamster={ROW} />
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2>В лежанке, как в вольере: 70 px хомяк</h2>
+        <div class="r-lawn r-beds">
+          <BedPicture hamster={70} />
+          {SPECIES.flatMap((s) =>
+            s.colorings.slice(0, 2).map((c) => <BedPicture key={`${s.id}-${c.id}`} species={s} coloring={c.id} hamster={70} />),
+          )}
+          {SPECIES.map((s) => (
+            <Animal key={s.id} class="r-small" species={s.id} coloring={s.colorings[0]!.id} />
+          ))}
+        </div>
+      </section>
+
+      <h1 style={{ marginTop: '32px' }}>{subject.title}</h1>
 
       <section>
         <h2>Рядом на траве, в размерах вольера</h2>
@@ -84,6 +142,8 @@ style.textContent = `
   .r-side { align-items: flex-end; gap: 0; }
   .r-side svg { display: block; width: 100%; height: 100%; }
   .r-small { width: 70px; height: 70px; }
+  .r-beds { align-items: flex-end; }
+  .r-beds svg { display: block; }
 `;
 document.head.append(style);
 

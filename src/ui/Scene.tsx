@@ -6,11 +6,14 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AnimalArt } from '../art/Animal';
+import { Bed, BedSide } from '../art/bed';
+import { HEART_PATH } from '../art/heart';
 import { Maya } from '../art/maya';
+import { HOLD_SCALE } from '../art/mayaRig';
 import { Medkit, Pill } from '../art/medkit';
-import { ART_POINTS, HELD_CENTER } from '../art/points';
+import { ART_POINTS, BED, HELD_CENTER } from '../art/points';
 import { findColoring, isRare, type SpeciesId } from '../config/species';
-import { ANIMAL_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
+import { ANIMAL_SCALE, BED_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 export type { SceneType } from './sceneTimeline';
 
@@ -89,7 +92,7 @@ export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: ScenePro
   );
 }
 
-const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение' };
+const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение', bed: 'Лежанка' };
 
 /** Один кадр сцены — SVG STAGE.width × STAGE.height. Отдельно от часов: демо-страница рисует раскадровку. */
 export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: SceneAnimal | null }) {
@@ -101,13 +104,20 @@ export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: Sc
           <Medkit lid={f.medkit.lid} />
         </g>
       )}
+      {f.bed && <GroundBed {...f.bed} />}
       {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} s={f.animalScale} />}
       <g transform={`translate(${f.maya.x} ${GROUND})`}>
         <Maya
           rig={f.maya.rig}
           face={f.maya.face}
           item={f.maya.pill ? <Pill /> : undefined}
-          held={f.maya.held && animal ? <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} /> : undefined}
+          held={
+            f.maya.held && f.maya.carriesBed ? (
+              <HeldBed bend={f.maya.rig.bend} />
+            ) : f.maya.held && animal ? (
+              <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} />
+            ) : undefined
+          }
           heldAt={f.maya.held ?? undefined}
         />
       </g>
@@ -157,6 +167,31 @@ function HeldAnimal({ animal, scale }: { animal: SceneAnimal; scale: number }) {
   );
 }
 
+/**
+ * Лежанка на руках у Майи, вид сбоку. Рука кладёт «зверька» в координатах 200×200 серединой (HELD_CENTER) в точку heldAt,
+ * в масштабе HOLD_SCALE; лежанка — серединой вида сбоку (BED.sideCenter) туда же, в масштабе сцены. Наклон корпуса отменяется: лежанку
+ * несут ровно, и на траву она встаёт ровно.
+ */
+function HeldBed({ bend }: { bend: number }) {
+  const { x, y } = HELD_CENTER;
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${-bend}) scale(${BED_SCALE / HOLD_SCALE}) translate(${-BED.sideCenter.x} ${-BED.sideCenter.y})`}>
+      <BedSide />
+    </g>
+  );
+}
+
+/** Лежанка на траве: дно на GROUND. Примятая — чуть ниже и шире. */
+function GroundBed({ x, squish }: NonNullable<SceneFrame['bed']>) {
+  const sx = BED_SCALE * (1 + 0.04 * squish);
+  const sy = BED_SCALE * (1 - 0.09 * squish);
+  return (
+    <g transform={`translate(${x} ${GROUND}) scale(${sx} ${sy}) translate(0 ${-BED.base})`}>
+      <Bed />
+    </g>
+  );
+}
+
 function GroundAnimal({ x, pose, sick, hop, animal, s }: NonNullable<SceneFrame['animal']> & { animal: SceneAnimal; s: number }) {
   const pts = ART_POINTS[animal.species];
   // Лежачий — мордочкой к Майе (рисунок развёрнут), стоящий — как в вольере.
@@ -201,10 +236,6 @@ function Sparkles({ x, y, k }: { x: number; y: number; k: number }) {
   );
 }
 
-function heartPath(): string {
-  return 'M0 6 C-10 -2 -10 -12 -4 -12 C-1 -12 0 -9 0 -8 C0 -9 1 -12 4 -12 C10 -12 10 -2 0 6 Z';
-}
-
 /** Три сердечка всплывают и тают. */
 function Hearts({ x, y, k }: { x: number; y: number; k: number }) {
   const hearts = [
@@ -221,7 +252,7 @@ function Hearts({ x, y, k }: { x: number; y: number; k: number }) {
           <path
             key={i}
             transform={`translate(${x + dx + Math.sin(h * 6) * 4} ${y - h * 60}) scale(${s})`}
-            d={heartPath()}
+            d={HEART_PATH}
             fill="#ff6f91"
             stroke="#d94a72"
             stroke-width={1.2}

@@ -34,7 +34,7 @@ import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
 import { SettingsGear } from './ui/SettingsGear';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { playAdoptSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
+import { playAdoptSound, playBedSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { UndoButton } from './ui/UndoButton';
@@ -62,6 +62,7 @@ const SCENE_SOUND: Record<SceneType, () => void> = {
   adopt: playAdoptSound,
   medicine: playMedicineSound,
   heal: playHealSound,
+  bed: playBedSound,
 };
 
 type Load =

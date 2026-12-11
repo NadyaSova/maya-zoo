@@ -87,6 +87,19 @@ const HEAL: readonly Note[] = [
   [1567.98, 0.32, 0.55],
 ];
 
+/** Лежанка: мягкое «пуф-пуф» внизу и нежная распевка вверх. */
+const BED_NOTES: readonly Note[] = [
+  [261.63, 0, 0.14],
+  [261.63, 0.16, 0.14],
+  [523.25, 0.34, 0.14],
+  [659.25, 0.46, 0.14],
+  [880.0, 0.58, 0.5],
+];
+
+export function playBedSound(): void {
+  playNotes(BED_NOTES, 'sine', 0.4);
+}
+
 export function playAdoptSound(): void {
   playNotes(ADOPT, 'triangle', 0.4);
 }

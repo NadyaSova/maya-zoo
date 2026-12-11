@@ -3,7 +3,7 @@
 // Без Preact и SVG: расписание сцен — чистые функции с тестами.
 // Новый вид — строка здесь (без неё сборка не пройдёт); поправил рисунок позы — проверь точки.
 
-import type { SpeciesId } from '../config/species';
+import { speciesSize, type SpeciesId } from '../config/species';
 import type { Pose } from './common';
 
 export interface ArtPoints {
@@ -42,3 +42,29 @@ export function poseDrop(points: ArtPoints, pose: Pose): number {
 
 /** Середина клубка на руках (held) у всех видов: Майя держит зверька за эту точку (src/art/maya.tsx). */
 export const HELD_CENTER = { x: 100, y: 112 };
+
+/**
+ * Лежанка (src/art/bed.tsx). Единицы — как у рисунка хомяка (хомяк — 200), лежанка одного размера для всех видов.
+ * Начало координат — точка на подушке, куда ложится зверёк: сюда встаёт нижний край лежачего (lieBottom),
+ * посередине по x (lieCenter.x).
+ */
+export const BED = {
+  /** Края рисунка вместе с тенью. */
+  left: -156,
+  right: 156,
+  top: -94,
+  bottom: 66,
+  /** Середина лежанки: за неё Майя держит лежанку в сцене. */
+  center: { x: 0, y: -22 },
+  /** Середина лежанки сбоку (BedSide, бархат и рама высотой 56, дно на base): за неё Майя несёт лежанку. */
+  sideCenter: { x: 0, y: 30 },
+  /** Дно лежанки (низ рамы): здесь она стоит на траве. */
+  base: 58,
+};
+
+/** Где над лежачим зверьком сердечко, в единицах лежанки (BED): над головой, чуть позади носа. */
+export function bedHeartSpot(species: SpeciesId): { x: number; y: number } {
+  const p = ART_POINTS[species];
+  const size = speciesSize(species);
+  return { x: (p.lieNose.x - 12 - p.lieCenter.x) * size, y: (p.lieNose.y - 72 - p.lieBottom) * size };
+}

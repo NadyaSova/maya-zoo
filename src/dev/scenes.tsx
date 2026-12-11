@@ -1,13 +1,15 @@
 // Демо сцен с Майей: выбор зверька, три кнопки сцен, позы Майи, раскадровка.
 // Только для разработки: npm run dev → http://localhost:5180/scenes.html. В сборку не попадает (сборка берёт index.html).
-// Адрес с ?play=adopt (medicine, heal) сразу запускает сцену; &species=cat — вид, &coloring=gray-triangle — раскраска,
+// Адрес с ?play=adopt (medicine, heal, bed) сразу запускает сцену; &species=cat — вид, &coloring=gray-triangle — раскраска,
 // &slow=4 — замедление.
 
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { AnimalArt } from '../art/Animal';
 import { MAYA_POSES, MayaPicture, type MayaPose } from '../art/maya';
+import { Bed } from '../art/bed';
 import { Medkit, Pill } from '../art/medkit';
+import { BED } from '../art/points';
 import { SPECIES, isRare as isRareColoring, type SpeciesId } from '../config/species';
 import { Scene, SceneStage, type SceneAnimal } from '../ui/Scene';
 import { SCENE_DURATION, SCENE_TYPES, sceneFrame, type SceneType } from '../ui/sceneTimeline';
@@ -17,7 +19,11 @@ const SCENE_TITLE: Record<SceneType, string> = {
   adopt: 'Новый друг',
   medicine: 'Лекарство',
   heal: 'Лечение',
+  bed: 'Лежанка',
 };
+
+/** Сцены без зверька. */
+const NO_ANIMAL: readonly SceneType[] = ['medicine', 'bed'];
 
 const POSE_TITLE: Record<MayaPose, string> = {
   stand: 'stand — стоит',
@@ -127,6 +133,12 @@ function Demo() {
             </svg>
             <figcaption>аптечка открыта</figcaption>
           </figure>
+          <figure class="d-cell">
+            <svg viewBox={`${BED.left - 10} ${BED.top - 60} ${BED.right - BED.left + 20} ${BED.bottom - BED.top + 70}`}>
+              <Bed />
+            </svg>
+            <figcaption>лежанка</figcaption>
+          </figure>
         </div>
       </section>
 
@@ -141,7 +153,7 @@ function Demo() {
             <div class="d-story">
               {storyTimes(type).map((t) => (
                 <figure key={t} class="d-frame">
-                  <SceneStage frame={sceneFrame(type, t, { rare: isRare(animal), species })} animal={type === 'medicine' ? null : animal} />
+                  <SceneStage frame={sceneFrame(type, t, { rare: isRare(animal), species })} animal={NO_ANIMAL.includes(type) ? null : animal} />
                   <figcaption>{(t / 1000).toFixed(1)} с</figcaption>
                 </figure>
               ))}
@@ -154,7 +166,7 @@ function Demo() {
         <Scene
           key={playing.n}
           type={playing.type}
-          animal={playing.type === 'medicine' ? null : animal}
+          animal={NO_ANIMAL.includes(playing.type) ? null : animal}
           slow={slow}
           onDone={() => {
             setLog((l) => [...l.slice(-4), `${SCENE_TITLE[playing.type]}: onDone`]);
