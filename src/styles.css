@@ -577,8 +577,8 @@ body {
   height: 100%;
 }
 
-/* Шестерёнка (src/ui/SettingsGear.tsx): над панелью заданий посередине, открывается долгим нажатием,
-   вокруг заполняется кружок. Место под неё оставляет верхний отступ .panel. */
+/* Шестерёнка (src/ui/SettingsGear.tsx): над панелью заданий посередине, открывается обычным нажатием.
+   Место под неё оставляет верхний отступ .panel. */
 .settings-btn {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 4px);
@@ -592,24 +592,21 @@ body {
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  touch-action: none; /* палец, сдвинувшийся на пиксель, не превращается в прокрутку и не сбрасывает нажатие */
+  touch-action: manipulation;
 }
 
 .settings-icon {
   font-size: calc(var(--round) * 0.5);
   line-height: 1;
   opacity: 0.6;
-  transition:
-    opacity 0.2s,
-    transform 1s linear;
+  transition: opacity 0.2s;
 }
 
-.settings-holding .settings-icon {
+.settings-btn:active .settings-icon {
   opacity: 1;
-  transform: rotate(90deg);
 }
 
-/* Кружок долгого нажатия (src/ui/hold.tsx) — у шестерёнки и у кнопки отмены.
+/* Кружок долгого нажатия (src/ui/hold.tsx) — у кнопки отмены.
    Скорость заполнения задаёт HoldRing; отпустили — сбрасывается сразу, без перехода. */
 .hold-ring {
   position: absolute;
