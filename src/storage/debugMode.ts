@@ -21,7 +21,7 @@ import { STATE_KEY } from './repo';
 export const DEBUG_DB_NAME = 'maya-zoo-debug';
 
 /** Пароль отладки. Большие и маленькие буквы не различаются, пробелы по краям не считаются. */
-export const DEBUG_PASSWORD = '1';
+export const DEBUG_PASSWORD = '15243';
 
 const FLAG_KEY = 'maya-zoo-debug';
 const OFFSET_KEY = 'maya-zoo-clock-offset';
