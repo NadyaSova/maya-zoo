@@ -42,6 +42,7 @@ function filledState(): ZooState {
     activeTimer: { taskId: 'dishes', startedAt: NOW + 3 * DAY_MS, durationSec: 120 },
     walkMode: { until: NOW + 3600_000, completionId: 'c1', bonus: true },
     walkBonus: false,
+    nextAnimal: { species: 'cat', coloring: 'calico' },
   };
 }
 
@@ -60,6 +61,7 @@ describe('начальное состояние', () => {
       activeTimer: null,
       walkMode: null,
       walkBonus: false,
+      nextAnimal: null,
     });
   });
 
@@ -169,14 +171,26 @@ describe('проверка состояния', () => {
     expect(migrate({ ...filledState(), walkMode: { ...w, completionId: null } }).walkMode?.completionId).toBeNull();
   });
 
-  it('формат 1 (до отмены наград) переводится в 3: история отмен пустая, режима прогулки нет, подарок есть', () => {
-    const { undoEvents: _, walkMode: _w, walkBonus: _b, ...v1 } = { ...filledState(), version: 1 };
-    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true });
+  it('отменённый зверёк с неверными полями отклоняется', () => {
+    expect(broken({ nextAnimal: undefined })).toThrow(StateError);
+    expect(broken({ nextAnimal: { species: 'dragon', coloring: 'calico' } })).toThrow(StateError);
+    expect(broken({ nextAnimal: { species: 'cat', coloring: 'purple' } })).toThrow(StateError);
+    expect(migrate({ ...filledState(), nextAnimal: null }).nextAnimal).toBeNull();
   });
 
-  it('формат 2 (до режима прогулки) переводится в 3: режима нет, следующий зверёк его включит', () => {
-    const { walkMode: _w, walkBonus: _b, ...v2 } = { ...filledState(), version: 2 };
-    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true });
+  it('формат 1 (до отмены наград) переводится в 4: история отмен пустая, режима прогулки нет, подарок есть', () => {
+    const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, ...v1 } = { ...filledState(), version: 1 };
+    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null });
+  });
+
+  it('формат 2 (до режима прогулки) переводится в 4: режима нет, следующий зверёк его включит', () => {
+    const { walkMode: _w, walkBonus: _b, nextAnimal: _n, ...v2 } = { ...filledState(), version: 2 };
+    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true, nextAnimal: null });
+  });
+
+  it('формат 3 (до возврата отменённого зверька) переводится в 4: следующий зверёк случайный', () => {
+    const { nextAnimal: _n, ...v3 } = { ...filledState(), version: 3 };
+    expect(migrate(v3)).toEqual({ ...filledState(), nextAnimal: null });
   });
 
   it('более новая версия — отдельная причина', () => {

@@ -7,6 +7,7 @@ import { STATE_VERSION } from '../model/state';
 import type {
   ActiveTimer,
   Animal,
+  AnimalLook,
   Completion,
   DayKey,
   HealEvent,
@@ -43,6 +44,8 @@ const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   1: (s) => ({ ...s, version: 2, undoEvents: [] }),
   // 3: режим прогулки. Зоопарк, который уже был, получает разовый подарок: режим включит следующий новый зверёк.
   2: (s) => ({ ...s, version: 3, walkMode: null, walkBonus: true }),
+  // 4: отменённый зверёк придёт снова — следующего зверька пока никто не ждёт.
+  3: (s) => ({ ...s, version: 4, nextAnimal: null }),
 };
 
 export function migrate(raw: unknown): ZooState {
@@ -84,7 +87,15 @@ function checkState(s: Raw): ZooState {
     activeTimer: s.activeTimer === null ? null : checkTimer(s.activeTimer),
     walkMode: s.walkMode === null ? null : checkWalkMode(s.walkMode),
     walkBonus: s.walkBonus,
+    nextAnimal: s.nextAnimal === null ? null : checkLook(s.nextAnimal),
   };
+}
+
+function checkLook(v: unknown): AnimalLook {
+  if (!isObject(v)) fail('nextAnimal');
+  if (!isSpeciesId(v.species)) fail('nextAnimal.species');
+  if (typeof v.coloring !== 'string' || !findColoring(v.species, v.coloring)) fail('nextAnimal.coloring');
+  return { species: v.species, coloring: v.coloring };
 }
 
 function checkWalkMode(v: unknown): WalkMode {

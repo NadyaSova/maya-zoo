@@ -4,7 +4,7 @@
 
 import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
-import type { ActiveTimer, Animal, Completion, DayKey, Reward, SicknessEvent, ZooState } from '../model/types';
+import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
 import { pickFrom, pickWeighted, type Rng } from './rng';
 
@@ -84,6 +84,8 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
  * Выполнение задания. now — момент выполнения; для задания с таймером — момент окончания таймера.
  * Сначала обрабатываются пропуски, потом награда: больных больше, чем лекарств, — лекарство,
  * иначе новый зверёк. У задания с rewardSpecies награда — всегда зверёк этого вида.
+ * Если ждёт отменённый зверёк (nextAnimal), новый зверёк получает его вид и раскраску, и ожидание снимается;
+ * у задания с rewardSpecies — только если вид тот же.
  * Если таймер был запущен для этого задания, он снимается.
  * Новый зверёк включает режим прогулки на час от now, если зверьков стало кратно WALK_MODE_EVERY
  * или есть разовый подарок walkBonus и день награды не раньше WALK_BONUS_FROM (подарок тратится).
@@ -104,11 +106,15 @@ export function completeTask(
   let reward: Reward;
   let animals = s.animals;
   let medicines = s.medicines;
+  let nextAnimal = s.nextAnimal;
   if (task.rewardSpecies === null && sick > s.medicines) {
     reward = { kind: 'medicine' };
     medicines += 1;
   } else {
-    const animal = newAnimal(s, now, rng, task.rewardSpecies);
+    // Отменённый зверёк приходит снова; за хомяка — только если отменили хомяка, иначе он ждёт дальше.
+    const look = nextAnimal && (task.rewardSpecies === null || task.rewardSpecies === nextAnimal.species) ? nextAnimal : null;
+    if (look) nextAnimal = null;
+    const animal = newAnimal(s, now, rng, task.rewardSpecies, look);
     reward = { kind: 'animal', animalId: animal.id };
     animals = [...animals, animal];
   }
@@ -133,6 +139,7 @@ export function completeTask(
       activeTimer: s.activeTimer?.taskId === taskId ? null : s.activeTimer,
       walkMode: walkStarts ? { until: now + WALK_MODE_MS, completionId: completion.id, bonus: gift } : s.walkMode,
       walkBonus: gift && walkStarts ? false : s.walkBonus,
+      nextAnimal,
     },
     reward,
   };
@@ -188,6 +195,7 @@ export function undoableCompletion(state: ZooState): Completion | null {
  * Отмена последней награды (undoableCompletion): зверёк уходит из вольера или лекарство из аптечки,
  * выполнение удаляется из истории и записывается в undoEvents. Если этот зверёк включил режим прогулки,
  * режим выключается, а потраченный на него разовый подарок (walkBonus) возвращается.
+ * Вид и раскраска отменённого зверька запоминаются (nextAnimal): следующий новый зверёк будет таким же.
  */
 export function undoLastReward(state: ZooState, now: number): ZooState {
   const completion = undoableCompletion(state);
@@ -196,6 +204,7 @@ export function undoLastReward(state: ZooState, now: number): ZooState {
   const completions = state.completions.slice(0, -1);
   const walk = state.walkMode;
   const walkUndone = walk !== null && walk.completionId === completion.id;
+  const undoneAnimal = reward.kind === 'animal' ? state.animals.find((a) => a.id === reward.animalId) : undefined;
   return {
     ...state,
     animals: reward.kind === 'animal' ? state.animals.filter((a) => a.id !== reward.animalId) : state.animals,
@@ -204,6 +213,7 @@ export function undoLastReward(state: ZooState, now: number): ZooState {
     undoEvents: [...state.undoEvents, { completion, undoneAt: now, completionsLeft: completions.length }],
     walkMode: walkUndone ? null : walk,
     walkBonus: state.walkBonus || (walkUndone && walk.bonus),
+    nextAnimal: undoneAnimal ? { species: undoneAnimal.species, coloring: undoneAnimal.coloring } : state.nextAnimal,
   };
 }
 
@@ -272,15 +282,16 @@ export function allowedSpecies(animals: readonly Animal[]): (typeof SPECIES)[num
 }
 
 /**
- * Новый здоровый зверёк: вид — onlySpecies или равновероятно из разрешённых (allowedSpecies),
- * раскраска — rollColoring, случайное место в вольере.
+ * Новый здоровый зверёк в случайном месте вольера. Вид и раскраска — look (отменённый зверёк), иначе
+ * вид — onlySpecies или равновероятно из разрешённых (allowedSpecies), раскраска — rollColoring.
  */
-function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesId | null): Animal {
-  const species = (onlySpecies && findSpecies(onlySpecies)) || pickFrom(allowedSpecies(state.animals), rng);
+function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesId | null, look: AnimalLook | null): Animal {
+  const config = look ? null : (onlySpecies && findSpecies(onlySpecies)) || pickFrom(allowedSpecies(state.animals), rng);
+  const id = newId('a', now, rng, new Set(state.animals.map((a) => a.id)));
   return {
-    id: newId('a', now, rng, new Set(state.animals.map((a) => a.id))),
-    species: species.id,
-    coloring: rollColoring(species, state.animals, rng).id,
+    id,
+    species: look ? look.species : config!.id,
+    coloring: look ? look.coloring : rollColoring(config!, state.animals, rng).id,
     createdAt: now,
     sick: false,
     sickSince: null,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { findSpecies, SPECIES } from '../config/species';
+import { findSpecies, SPECIES, type SpeciesId } from '../config/species';
 import { findTask, type TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
-import type { Animal, Completion, ZooState } from '../model/types';
+import type { Animal, AnimalLook, Completion, ZooState } from '../model/types';
 import { migrate } from '../storage/migrate';
 import { dayKey } from './days';
 import { createRng } from './rng';
@@ -603,6 +603,57 @@ describe('отмена награды', () => {
     expect(undoableCompletion(sick)).toBeNull();
     const healed = healAnimal({ ...sick, medicines: 1 }, id, at(2026, 12, 3, 11));
     expect(undoableCompletion(healed)).toBeNull();
+  });
+});
+
+describe('отменённый зверёк приходит снова', () => {
+  const now = at(2026, 12, 2, 18);
+  const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed)).state;
+  const look = (species: SpeciesId, coloring: string): AnimalLook => ({ species, coloring });
+
+  it('следующий новый зверёк — тот же вид и раскраска при любой случайности, потом снова случайный', () => {
+    const first = homework(zoo(0));
+    const a = first.animals[0]!;
+    const undone = undoLastReward(first, now + 1000);
+    expect(undone.nextAnimal).toEqual(look(a.species, a.coloring));
+    expect(migrate(undone)).toEqual(undone);
+    for (let seed = 2; seed < 30; seed++) {
+      const s = homework(undone, now + 2000, seed);
+      expect(s.animals[0]).toMatchObject({ species: a.species, coloring: a.coloring });
+      expect(s.nextAnimal).toBeNull();
+    }
+  });
+
+  it('снова отменили — снова придёт он же', () => {
+    const first = homework(zoo(0));
+    const a = first.animals[0]!;
+    const again = undoLastReward(homework(undoLastReward(first, now + 1000), now + 2000, 7), now + 3000);
+    expect(again.nextAnimal).toEqual(look(a.species, a.coloring));
+  });
+
+  it('если выпало лекарство, зверёк ждёт; отмена лекарства его не сбрасывает', () => {
+    const first = homework(zoo(0, { sick: 1, medicines: 1 }));
+    const a = first.animals.at(-1)!;
+    // Лекарство потратили: больных больше, чем лекарств, — следующая награда будет лекарством.
+    const undone = { ...undoLastReward(first, now + 1000), medicines: 0 };
+    const med = homework(undone, now + 2000, 2);
+    expect(med.medicines).toBe(1);
+    expect(med.nextAnimal).toEqual(look(a.species, a.coloring));
+    expect(undoLastReward(med, now + 3000).nextAnimal).toEqual(look(a.species, a.coloring));
+    const s = homework({ ...med, medicines: 1 }, now + 4000, 3);
+    expect(s.animals.at(-1)).toMatchObject({ species: a.species, coloring: a.coloring });
+    expect(s.nextAnimal).toBeNull();
+  });
+
+  it('за «Покормить хомяка» — всегда хомяк: зверёк другого вида ждёт дальше, отменённый хомяк приходит', () => {
+    const end = at(2026, 12, 8, 19);
+    const base = { ...zoo(0), lastProcessedDay: '2026-12-07' };
+    const cat = completeTask({ ...base, nextAnimal: look('cat', 'calico') }, 'hamster', end, rng()).state;
+    expect(cat.animals[0]!.species).toBe('hamster');
+    expect(cat.nextAnimal).toEqual(look('cat', 'calico'));
+    const hamster = completeTask({ ...base, nextAnimal: look('hamster', 'gray-triangle') }, 'hamster', end, rng()).state;
+    expect(hamster.animals[0]).toMatchObject({ species: 'hamster', coloring: 'gray-triangle' });
+    expect(hamster.nextAnimal).toBeNull();
   });
 });
 

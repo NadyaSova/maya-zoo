@@ -94,4 +94,15 @@ export interface ZooState {
    * Есть у зоопарков, заведённых до появления режима (переход на формат 3).
    */
   walkBonus: boolean;
+  /**
+   * Каким будет следующий новый зверёк: вид и раскраска отменённого (↩️) зверька, или null.
+   * Так отменой нельзя перебирать зверьков, пока не выпадет нужный.
+   */
+  nextAnimal: AnimalLook | null;
+}
+
+/** Вид и раскраска зверька. */
+export interface AnimalLook {
+  species: SpeciesId;
+  coloring: string;
 }
