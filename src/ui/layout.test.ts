@@ -4,6 +4,13 @@ import { BED } from '../art/points';
 import {
   animalSize,
   BED_SPOT,
+  BED_ENTRY_Y,
+  bedEntry,
+  bedRoute,
+  nearBed,
+  PASS_GAP,
+  wayAround,
+  bedWay,
   bedField,
   bottomMargin,
   fieldFor,
@@ -254,5 +261,137 @@ describe('лежанки в вольере', () => {
     const [fixed, free] = spread([{ x: 500, y: 400, s: BED_SPOT, fixed: true }, { x: 505, y: 400 }], 100, f);
     expect(fixed).toEqual({ x: 500, y: 400 });
     expect(Math.hypot((free!.x - 500) / 75, (free!.y - 400) / 55)).toBeGreaterThan((BED_SPOT + 1) / 2 - 0.01);
+  });
+});
+
+describe('bedWay: дорога в лежанку через задний бортик', () => {
+  const SIZE = 100;
+  const K = SIZE / 200;
+  const LIFT = 5;
+  const FIELD: Field = { left: 50, right: 950, top: 120, bottom: 640 };
+  const BED_AT: Point = { x: 500, y: 400 };
+  /**
+   * Внешний край бортика с рамой (src/art/bed.tsx: OUTER и FRAME), px: лапы не должны в него заходить.
+   * Овал с серединой на −22: вверх на 68 (верх бортика — −90), вниз — на 68 и ещё рама 12.
+   */
+  const onBed = (feet: Point, bed: Point) => {
+    const dy = feet.y - (bed.y - 22 * K);
+    return ((feet.x - bed.x) / (150 * K)) ** 2 + (dy / ((dy < 0 ? 68 : 80) * K)) ** 2 < 1;
+  };
+
+  /** Лапы на всём пути от from по точкам way (с шагом в 1 px) не заходят на лежанку. */
+  function clearOfBed(from: Point, way: Point[], bed: Point): boolean {
+    let a = from;
+    for (const b of way) {
+      const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+      for (let i = 0; i <= n; i++) {
+        const t = n ? i / n : 0;
+        if (onBed({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - LIFT }, bed)) return false;
+      }
+      a = b;
+    }
+    return true;
+  }
+
+  it('кончается за задним бортиком, посередине', () => {
+    const way = bedWay(BED_AT, { x: 200, y: 600 }, SIZE, 1, LIFT, FIELD);
+    expect(way.at(-1)).toEqual({ x: BED_AT.x, y: BED_AT.y + BED_ENTRY_Y * K + LIFT });
+    expect(BED_ENTRY_Y).toBeLessThan(-90);
+  });
+
+  it('позади лежанки — сразу ко входу', () => {
+    expect(bedWay(BED_AT, { x: 300, y: 300 }, SIZE, 1, LIFT, FIELD)).toHaveLength(1);
+  });
+
+  it('откуда бы ни шёл, на лежанку не наступает', () => {
+    const froms: Point[] = [
+      { x: 500, y: 520 },
+      { x: 520, y: 470 },
+      { x: 430, y: 470 },
+      { x: 300, y: 400 },
+      { x: 700, y: 380 },
+      { x: 900, y: 600 },
+      { x: 100, y: 200 },
+    ];
+    for (const scale of [1, 1.5]) {
+      for (const from of froms) {
+        const way = bedWay(BED_AT, from, SIZE, scale, LIFT, FIELD);
+        expect(clearOfBed(from, way, BED_AT)).toBe(true);
+        // Обратная дорога — те же точки: из лежанки через вход и домой.
+        expect(clearOfBed(way.at(-1)!, [...way.slice(0, -1).reverse(), from], BED_AT)).toBe(true);
+      }
+    }
+  });
+
+  it('у края вольера обходит с другой стороны', () => {
+    const bed = { x: 140, y: 400 };
+    const way = bedWay(bed, { x: 130, y: 520 }, SIZE, 1, LIFT, FIELD);
+    expect(way.every((p) => p.x >= FIELD.left && p.x <= FIELD.right)).toBe(true);
+    expect(way[0]!.x).toBeGreaterThan(bed.x);
+    expect(clearOfBed({ x: 130, y: 520 }, way, bed)).toBe(true);
+  });
+});
+
+describe('wayAround и bedRoute: дорога в обход соседей', () => {
+  const SIZE = 100;
+  const LIFT = 5;
+  const FIELD: Field = { left: 50, right: 950, top: 120, bottom: 640 };
+  const FAR_BED: Point = { x: 2000, y: 2000 };
+
+  /** Все точки пути от from по way (с шагом 2 px), кроме концов, не налезают на соседей и не заходят к лежанке. */
+  function clearPath(from: Point, way: Point[], others: Point[], bed: Point): boolean {
+    const room = SIZE * 0.4;
+    const end = way.at(-1)!;
+    let a = from;
+    for (const b of way) {
+      const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2);
+      for (let i = 0; i <= n; i++) {
+        const p = { x: a.x + ((b.x - a.x) * i) / (n || 1), y: a.y + ((b.y - a.y) * i) / (n || 1) };
+        if (Math.hypot(p.x - from.x, p.y - from.y) < room || Math.hypot(p.x - end.x, p.y - end.y) < room) continue;
+        if (!isClear(p, others, SIZE, PASS_GAP) || nearBed(p, bed, SIZE, 1, LIFT)) return false;
+      }
+      a = b;
+    }
+    return true;
+  }
+
+  it('путь свободен — идёт напрямик', () => {
+    expect(wayAround({ x: 100, y: 500 }, { x: 800, y: 500 }, [], FAR_BED, SIZE, 1, LIFT, FIELD)).toEqual([{ x: 800, y: 500 }]);
+  });
+
+  it('сосед на пути — обходит его', () => {
+    const others = [{ x: 450, y: 500 }];
+    const way = wayAround({ x: 100, y: 500 }, { x: 800, y: 500 }, others, FAR_BED, SIZE, 1, LIFT, FIELD)!;
+    expect(way.length).toBeGreaterThan(1);
+    expect(way.at(-1)).toEqual({ x: 800, y: 500 });
+    expect(clearPath({ x: 100, y: 500 }, way, others, FAR_BED)).toBe(true);
+  });
+
+  it('стена из соседей поперёк вольера — дороги нет', () => {
+    const wall = Array.from({ length: 40 }, (_, i) => ({ x: 450, y: 100 + i * 15 }));
+    expect(wayAround({ x: 100, y: 500 }, { x: 800, y: 500 }, wall, FAR_BED, SIZE, 1, LIFT, FIELD)).toBeNull();
+  });
+
+  it('к лежанке — через вход сзади, мимо соседей, не по лежанке', () => {
+    const bed = { x: 500, y: 400 };
+    let found = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const rng = createRng(seed);
+      const others = Array.from({ length: 14 }, () => ({ x: 60 + rng() * 880, y: 130 + rng() * 500 })).filter(
+        (p) => !nearBed(p, bed, SIZE, 1, LIFT) && Math.hypot(p.x - 500, p.y - 600) > 80 && Math.hypot(p.x - 500, p.y - 355) > 80,
+      );
+      const from = { x: 500, y: 600 };
+      const way = bedRoute(bed, from, others, SIZE, 1, LIFT, FIELD);
+      if (!way) continue;
+      found++;
+      expect(way.at(-1)).toEqual(bedEntry(bed, SIZE, LIFT));
+      expect(clearPath(from, way, others, bed)).toBe(true);
+    }
+    expect(found).toBeGreaterThanOrEqual(3);
+  });
+
+  it('вход занят соседом — дороги нет', () => {
+    const bed = { x: 500, y: 400 };
+    expect(bedRoute(bed, { x: 500, y: 600 }, [bedEntry(bed, SIZE, LIFT)], SIZE, 1, LIFT, FIELD)).toBeNull();
   });
 });

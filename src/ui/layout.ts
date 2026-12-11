@@ -276,6 +276,231 @@ export function layoutAnimals(
   return { size, field, fields, homes, radius: wanderRadius(load, size, field), bedField: bf, beds: bedPoints };
 }
 
+/**
+ * Где встают лапы зверька за лежанкой, перед тем как забраться в неё: чуть выше верха заднего бортика
+ * (внешний край бортика — y = −90 в единицах BED, src/art/bed.tsx), посередине.
+ */
+export const BED_ENTRY_Y = -100;
+/** Полуширина зверька в единицах его рисунка (рисунки — около 140 в ширину): столько он держится от бортика сбоку. */
+const HALF_WIDTH = 75;
+
+/**
+ * Дорога к лежанке в обход: зверёк заходит в неё только через задний бортик, никогда не наступает на передний.
+ * Точки — как точка зверька (pos в Enclosure: середина низа квадрата рисунка); lift — на сколько pos ниже
+ * его лап. bed — точка на подушке. Возвращает точки после from, последняя — за задним бортиком (вход).
+ * Зверёк уже позади лежанки — сразу ко входу. Иначе — вбок от лежанки (по своей стороне, если там хватает
+ * вольера), если он под лежанкой — сначала вдоль неё, потом вверх за бортик и ко входу.
+ * Обратная дорога (из лежанки домой) — те же точки от дома, в обратном порядке.
+ */
+export function bedWay(bed: Point, from: Point, size: number, scale: number, lift: number, field: Field): Point[] {
+  const k = size / 200;
+  const entry = { x: bed.x, y: bed.y + BED_ENTRY_Y * k + lift };
+  if (from.y <= entry.y) return [entry];
+  const off = (BED.right + HALF_WIDTH * scale) * k;
+  const fits = (side: number) => bed.x + side * off >= field.left && bed.x + side * off <= field.right;
+  let side = from.x < bed.x ? -1 : 1;
+  if (!fits(side) && fits(-side)) side = -side;
+  const sx = clamp(bed.x + side * off, field.left, field.right);
+  const way: Point[] = [];
+  if (Math.abs(from.x - sx) > 1 && Math.abs(from.x - bed.x) < off) way.push({ x: sx, y: from.y });
+  way.push({ x: sx, y: entry.y }, entry);
+  return way;
+}
+
+/** Вход в лежанку: где встают лапы за задним бортиком (BED_ENTRY_Y), как точка зверька (pos, ниже лап на lift). */
+export function bedEntry(bed: Point, size: number, lift: number): Point {
+  return { x: bed.x, y: bed.y + BED_ENTRY_Y * (size / 200) + lift };
+}
+
+/**
+ * Запас до соседей, когда зверёк проходит мимо по дороге к лежанке или от неё: меньше, чем у дома (HOME_GAP),
+ * иначе в тесном вольере дороги нет, — но так, чтобы рисунки не наезжали друг на друга.
+ */
+export const PASS_GAP: Gap = { x: 0.6, y: 0.4 };
+/** Шаг сетки, по которой ищется дорога, в долях размера хомяка. */
+const WAY_CELL = 0.18;
+/** У начала и конца дороги соседи не мешают: на столько размеров хомяка (зверёк уже там стоит или почти дошёл). */
+const WAY_END_ROOM = 0.4;
+
+/**
+ * Лапы на своей лежанке или вплотную к ней сбоку и спереди: тут идти нельзя, в лежанку заходят только
+ * сзади (через вход). Овал бортика (src/art/bed.tsx: середина на −22, верх −90, низ с рамой 58), расширенный
+ * по бокам на полуширину зверька и чуть вниз; позади (выше −92) идти можно — там зверёк за бортиком.
+ */
+export function nearBed(p: Point, bed: Point, size: number, scale: number, lift: number): boolean {
+  const k = size / 200;
+  const dx = (p.x - bed.x) / k;
+  const dy = (p.y - lift - bed.y) / k + 22;
+  const rx = BED.right + HALF_WIDTH * scale;
+  return (dx / rx) ** 2 + (dy / (dy < 0 ? 70 : 90)) ** 2 < 1;
+}
+
+/**
+ * Дорога из from в to в обход соседей (others, с запасом PASS_GAP) и своей лежанки (nearBed): поиск A* по сетке
+ * с шагом WAY_CELL, потом лишние точки убираются — от каждой точки идём к самой дальней, до которой видно напрямик.
+ * Ищет в поле зверька, расширенном до from и to. Возвращает точки после from, последняя — to; дороги нет — null.
+ */
+export function wayAround(
+  from: Point,
+  to: Point,
+  others: readonly Spot[],
+  bed: Point,
+  size: number,
+  scale: number,
+  lift: number,
+  field: Field,
+): Point[] | null {
+  const room = size * WAY_END_ROOM;
+  const cell = size * WAY_CELL;
+  const left = Math.min(field.left, from.x, to.x);
+  const top = Math.min(field.top, from.y, to.y);
+  const cols = Math.ceil((Math.max(field.right, from.x, to.x) - left) / cell) + 1;
+  const rows = Math.ceil((Math.max(field.bottom, from.y, to.y) - top) / cell) + 1;
+  const at = (i: number): Point => ({ x: left + (i % cols) * cell, y: top + Math.floor(i / cols) * cell });
+  const index = (p: Point) =>
+    clamp(Math.round((p.y - top) / cell), 0, rows - 1) * cols + clamp(Math.round((p.x - left) / cell), 0, cols - 1);
+  const start = index(from);
+  const goal = index(to);
+
+  // Занятые клетки отмечаются один раз: вокруг каждого соседа — овал запаса (как в isClear), вокруг лежанки —
+  // nearBed. Овал шире на PAD: точка между клетками проверяется по ближайшей клетке, так что запас не теряется.
+  const blocked = new Uint8Array(cols * rows);
+  const pad = cell * 0.75;
+  const stamp = (cx: number, cy: number, rx: number, ry: number, inside: (p: Point) => boolean) => {
+    const c0 = Math.max(0, Math.floor((cx - rx - left) / cell));
+    const c1 = Math.min(cols - 1, Math.ceil((cx + rx - left) / cell));
+    const r0 = Math.max(0, Math.floor((cy - ry - top) / cell));
+    const r1 = Math.min(rows - 1, Math.ceil((cy + ry - top) / cell));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) if (!blocked[r * cols + c] && inside(at(r * cols + c))) blocked[r * cols + c] = 1;
+    }
+  };
+  for (const o of others) {
+    const need = pairNeed(scale, o.s);
+    const rx = size * PASS_GAP.x * need + pad;
+    const ry = size * PASS_GAP.y * need + pad;
+    stamp(o.x, o.y, rx, ry, (p) => ((p.x - o.x) / rx) ** 2 + ((p.y - o.y) / ry) ** 2 < 1);
+  }
+  // Лежанка — овал nearBed (две половины: вверх 70, вниз 90), расширенный на PAD.
+  const k = size / 200;
+  const bedRx = (BED.right + HALF_WIDTH * scale) * k + pad;
+  const bedCy = bed.y + lift - 22 * k;
+  stamp(bed.x, bedCy, bedRx, 90 * k + pad, (p) => {
+    const dy = p.y - bedCy;
+    return ((p.x - bed.x) / bedRx) ** 2 + (dy / ((dy < 0 ? 70 : 90) * k + pad)) ** 2 < 1;
+  });
+  const nearEnd = (p: Point) => Math.hypot(p.x - from.x, p.y - from.y) < room || Math.hypot(p.x - to.x, p.y - to.y) < room;
+  const free = (i: number) => i === start || i === goal || !blocked[i] || nearEnd(at(i));
+  const ok = (p: Point) => nearEnd(p) || !blocked[index(p)];
+  const g = new Map<number, number>([[start, 0]]);
+  const cameFrom = new Map<number, number>();
+  const goalAt = at(goal);
+  const open = new Heap();
+  open.push(start, Math.hypot(goalAt.x - at(start).x, goalAt.y - at(start).y));
+  const done = new Set<number>();
+  let found = false;
+  while (open.size) {
+    const cur = open.pop();
+    if (cur === goal) {
+      found = true;
+      break;
+    }
+    if (done.has(cur)) continue;
+    done.add(cur);
+    const c = cur % cols;
+    const r = Math.floor(cur / cols);
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+        const n = nr * cols + nc;
+        if (done.has(n) || !free(n)) continue;
+        const cost = g.get(cur)! + (dr && dc ? Math.SQRT2 : 1) * cell;
+        if (cost >= (g.get(n) ?? Infinity)) continue;
+        g.set(n, cost);
+        cameFrom.set(n, cur);
+        const p = at(n);
+        open.push(n, cost + Math.hypot(goalAt.x - p.x, goalAt.y - p.y));
+      }
+    }
+  }
+  if (!found) return null;
+  const cells: Point[] = [];
+  for (let i: number | undefined = goal; i !== undefined && i !== start; i = cameFrom.get(i)) cells.push(at(i));
+  const nodes = [from, ...cells.reverse().slice(0, -1), to];
+  // Напрямик видно, если весь отрезок (с шагом в полклетки) проходим.
+  const sees = (a: Point, b: Point) => {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (cell / 2));
+    for (let i = 1; i < n; i++) if (!ok({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n })) return false;
+    return true;
+  };
+  const way: Point[] = [];
+  for (let i = 0; i < nodes.length - 1; ) {
+    let j = nodes.length - 1;
+    while (j > i + 1 && !sees(nodes[i]!, nodes[j]!)) j--;
+    way.push(nodes[j]!);
+    i = j;
+  }
+  return way;
+}
+
+/** Куча по возрастанию приоритета: открытый список для A*. */
+class Heap {
+  private items: { id: number; f: number }[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(id: number, f: number): void {
+    const a = this.items;
+    a.push({ id, f });
+    for (let i = a.length - 1; i > 0; ) {
+      const parent = (i - 1) >> 1;
+      if (a[parent]!.f <= a[i]!.f) break;
+      [a[parent], a[i]] = [a[i]!, a[parent]!];
+      i = parent;
+    }
+  }
+  pop(): number {
+    const a = this.items;
+    const top = a[0]!.id;
+    const last = a.pop()!;
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ; ) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l]!.f < a[m]!.f) m = l;
+        if (r < a.length && a[r]!.f < a[m]!.f) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i]!, a[m]!];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+/**
+ * Дорога к лежанке в обход соседей и своей лежанки, через вход за задним бортиком. Вход занят соседом или
+ * дороги нет — null. Точки — после from, последняя — вход.
+ */
+export function bedRoute(
+  bed: Point,
+  from: Point,
+  others: readonly Spot[],
+  size: number,
+  scale: number,
+  lift: number,
+  field: Field,
+): Point[] | null {
+  const entry = bedEntry(bed, size, lift);
+  if (!isClear(entry, others, size, PASS_GAP, scale)) return null;
+  return wayAround(from, entry, others, bed, size, scale, lift, field);
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }

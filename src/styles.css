@@ -154,6 +154,17 @@ body {
   transform: scaleX(-1);
 }
 
+/* Сердечко над жильцом лежанки (Enclosure.tsx, RisingHeart): всплывает и тает, нажатий не ловит */
+.zoo-heart {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.zoo-animal .zoo-heart svg > * {
+  pointer-events: none;
+}
+
 /* Лежанка в вольере (Enclosure.tsx, ZooBed): два слоя — задний бортик с подушкой и передний бортик.
    Нажимается только в режиме прогулки (выбрать и переставить), иначе нажатия проходят на траву. */
 .zoo-bed {
