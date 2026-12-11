@@ -5,3 +5,4 @@ dev-dist/
 .vite/
 coverage/
 maya-zoo-plan.md
+.vscode/
