@@ -388,6 +388,10 @@ body {
   transition: stroke-dashoffset 0.25s linear;
 }
 
+.timer-arc-end {
+  stroke: #e5533d;
+}
+
 .timer-center {
   position: absolute;
   inset: 0;

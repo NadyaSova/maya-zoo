@@ -18,6 +18,8 @@ interface Props {
 const TICK_MS = 250;
 const R = 90;
 const CIRCLE = 2 * Math.PI * R;
+/** Последние секунды отсчёта: в них дуга становится красной. */
+const RED_MS = 10_000;
 
 export function TimerScreen({ state, onCancel }: Props) {
   const [now, setNow] = useState(clock.now());
@@ -41,7 +43,7 @@ export function TimerScreen({ state, onCancel }: Props) {
             cx="100"
             cy="100"
             r={R}
-            class="timer-arc"
+            class={left <= RED_MS ? 'timer-arc timer-arc-end' : 'timer-arc'}
             stroke-dasharray={CIRCLE}
             stroke-dashoffset={CIRCLE * (1 - part)}
             transform="rotate(-90 100 100)"
