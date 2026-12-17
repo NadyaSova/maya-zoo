@@ -1,5 +1,5 @@
 // Сцены с Майей (SPEC.md, «Сцены с Майей»): поп-ап поверх экрана на затемнённом фоне, 5–7 секунд.
-// <Scene type animal onDone onCue />: в конце вызывает onDone. Нажатие — сразу последний кадр и закрытие.
+// <Scene type animal bedLook onDone onCue />: в конце вызывает onDone. Нажатие — сразу последний кадр и закрытие.
 //
 // Что где в каждый момент, решает src/ui/sceneTimeline.ts (чистая функция от времени). Здесь — только
 // рисунок кадра (<SceneStage>) и часы: requestAnimationFrame двигает время, Preact перерисовывает кадр.
@@ -12,6 +12,7 @@ import { Maya } from '../art/maya';
 import { HOLD_SCALE } from '../art/mayaRig';
 import { Medkit, Pill } from '../art/medkit';
 import { ART_POINTS, BED, HELD_CENTER } from '../art/points';
+import type { BedLook } from '../config/prizes';
 import { findColoring, isRare, type SpeciesId } from '../config/species';
 import { ANIMAL_SCALE, BED_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
@@ -26,6 +27,8 @@ interface SceneProps {
   type: SceneType;
   /** Зверёк сцены: новый (adopt) или больной (heal). Для medicine не нужен. */
   animal?: SceneAnimal | null;
+  /** Вид лежанки в сцене приза (bed). */
+  bedLook?: BedLook;
   onDone: () => void;
   /** Главный момент сцены (SCENE_CUE) — для звука. Один раз; при промотке — сразу. */
   onCue?: () => void;
@@ -36,7 +39,7 @@ interface SceneProps {
 /** Сколько показывать последний кадр после нажатия, прежде чем закрыть, мс. */
 const SKIP_CLOSE_MS = 250;
 
-export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: SceneProps) {
+export function Scene({ type, animal = null, bedLook = 'royal', onDone, onCue, slow = 1 }: SceneProps) {
   const duration = SCENE_DURATION[type];
   const [t, setT] = useState(0);
   const done = useRef(false);
@@ -86,7 +89,7 @@ export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: ScenePro
   return (
     <div class="scene-backdrop" onPointerDown={skip}>
       <div class="scene-card" role="dialog" aria-modal="true" aria-label={SCENE_TITLE[type]}>
-        <SceneStage frame={f} animal={animal} />
+        <SceneStage frame={f} animal={animal} bedLook={bedLook} />
       </div>
     </div>
   );
@@ -95,7 +98,7 @@ export function Scene({ type, animal = null, onDone, onCue, slow = 1 }: ScenePro
 const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение', bed: 'Лежанка' };
 
 /** Один кадр сцены — SVG STAGE.width × STAGE.height. Отдельно от часов: демо-страница рисует раскадровку. */
-export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: SceneAnimal | null }) {
+export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: SceneFrame; animal: SceneAnimal | null; bedLook?: BedLook }) {
   return (
     <svg class="scene-stage" viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}>
       <Backdrop />
@@ -104,7 +107,7 @@ export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: Sc
           <Medkit lid={f.medkit.lid} />
         </g>
       )}
-      {f.bed && <GroundBed {...f.bed} />}
+      {f.bed && <GroundBed {...f.bed} look={bedLook} />}
       {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} s={f.animalScale} />}
       <g transform={`translate(${f.maya.x} ${GROUND})`}>
         <Maya
@@ -113,7 +116,7 @@ export function SceneStage({ frame: f, animal }: { frame: SceneFrame; animal: Sc
           item={f.maya.pill ? <Pill /> : undefined}
           held={
             f.maya.held && f.maya.carriesBed ? (
-              <HeldBed bend={f.maya.rig.bend} />
+              <HeldBed bend={f.maya.rig.bend} look={bedLook} />
             ) : f.maya.held && animal ? (
               <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} />
             ) : undefined
@@ -172,22 +175,22 @@ function HeldAnimal({ animal, scale }: { animal: SceneAnimal; scale: number }) {
  * в масштабе HOLD_SCALE; лежанка — серединой вида сбоку (BED.sideCenter) туда же, в масштабе сцены. Наклон корпуса отменяется: лежанку
  * несут ровно, и на траву она встаёт ровно.
  */
-function HeldBed({ bend }: { bend: number }) {
+function HeldBed({ bend, look }: { bend: number; look: BedLook }) {
   const { x, y } = HELD_CENTER;
   return (
     <g transform={`translate(${x} ${y}) rotate(${-bend}) scale(${BED_SCALE / HOLD_SCALE}) translate(${-BED.sideCenter.x} ${-BED.sideCenter.y})`}>
-      <BedSide />
+      <BedSide look={look} />
     </g>
   );
 }
 
 /** Лежанка на траве: дно на GROUND. Примятая — чуть ниже и шире. */
-function GroundBed({ x, squish }: NonNullable<SceneFrame['bed']>) {
+function GroundBed({ x, squish, look }: NonNullable<SceneFrame['bed']> & { look: BedLook }) {
   const sx = BED_SCALE * (1 + 0.04 * squish);
   const sy = BED_SCALE * (1 - 0.09 * squish);
   return (
     <g transform={`translate(${x} ${GROUND}) scale(${sx} ${sy}) translate(0 ${-BED.base})`}>
-      <Bed />
+      <Bed look={look} />
     </g>
   );
 }

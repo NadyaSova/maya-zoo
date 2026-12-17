@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { BedLook } from '../config/prizes';
 import { findSpecies, SPECIES, type SpeciesId } from '../config/species';
 import { findTask, type TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
-import type { Animal, AnimalLook, Completion, ZooState } from '../model/types';
+import type { Animal, AnimalLook, Completion, Prize, ZooState } from '../model/types';
 import { migrate } from '../storage/migrate';
 import { dayKey } from './days';
 import { createRng } from './rng';
@@ -15,6 +16,7 @@ import {
   MAX_COLORING_GAP,
   MAX_SPECIES_GAP,
   moveAnimal,
+  newBedLook,
   placePrize,
   prizeOwed,
   processMissedDays,
@@ -867,8 +869,32 @@ describe('призы за каждые 25 зверьков', () => {
 
   it('несколько непоставленных ждут по одной, по порядку выдачи', () => {
     const base = zoo(0);
-    const p = (id: string, x: number | null) => ({ id, kind: 'bed' as const, completionId: null, createdAt: FIRST, x, y: x });
+    const p = (id: string, x: number | null) => ({ id, kind: 'bed' as const, look: 'royal' as const, completionId: null, createdAt: FIRST, x, y: x });
     expect(waitingPrize({ ...base, prizes: [p('p1', 0.5), p('p2', null), p('p3', null)] })?.id).toBe('p2');
     expect(waitingPrize({ ...base, prizes: [p('p1', 0.5)] })).toBeNull();
+  });
+
+  it('вид лежанки — из тех, которых меньше всего: разница между видами не больше 1', () => {
+    const bed = (look: BedLook, completionId: string | null = 'c1'): Prize => ({ id: `p-${look}`, kind: 'bed', look, completionId, createdAt: FIRST, x: null, y: null });
+    // Ровно поровну — любой вид; за много попыток выпадают оба.
+    const seen = new Set(Array.from({ length: 40 }, (_, i) => newBedLook([], rng(i + 1))));
+    expect(seen).toEqual(new Set(['royal', 'strawberry']));
+    // Королевская уже есть (как у Майи) — следующая клубничная, при любом rng; отладочные тоже считаются.
+    for (let seed = 1; seed <= 20; seed++) {
+      expect(newBedLook([bed('royal')], rng(seed))).toBe('strawberry');
+      expect(newBedLook([bed('strawberry', null)], rng(seed))).toBe('royal');
+      expect(newBedLook([bed('royal'), bed('strawberry'), bed('royal')], rng(seed))).toBe('strawberry');
+    }
+    // Призы подряд: после каждого разница между видами не больше 1.
+    let s = zoo(24);
+    for (let i = 0; i < 8; i++) {
+      const r = homework({ ...s, completions: [], animals: [...s.animals, ...Array.from({ length: 24 }, (_, j) => animal(1000 + i * 24 + j))] }, now + 1000 * i, i + 1);
+      expect(r.prize).not.toBeNull();
+      s = r.state;
+      const royal = s.prizes.filter((p) => p.look === 'royal').length;
+      expect(Math.abs(2 * royal - s.prizes.length)).toBeLessThanOrEqual(1);
+    }
+    expect(s.prizes).toHaveLength(8);
+    expect(migrate(s)).toEqual(s);
   });
 });

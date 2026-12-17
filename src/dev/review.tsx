@@ -5,7 +5,8 @@
 import { render } from 'preact';
 import { SPECIES } from '../config/species';
 import { Animal, AnimalArt } from '../art/Animal';
-import { Bed, BedBack, BedFront } from '../art/bed';
+import { Bed, BedBack, BedFront, BedSide } from '../art/bed';
+import type { BedLook } from '../config/prizes';
 import { POSES, type Pose } from '../art/common';
 import { HeartShape } from '../art/heart';
 import { ART_POINTS, BED, bedHeartSpot } from '../art/points';
@@ -20,7 +21,19 @@ const HEALTHY: Record<string, string> = { hamster: 'здоров', cat: 'здо�
 const ROW = 150;
 
 /** Лежанка со зверьком (или пустая) своим <svg>: hamster — сколько px хомяк, как в вольере. */
-function BedPicture({ species, coloring, hamster, heart = true }: { species?: (typeof SPECIES)[number]; coloring?: string; hamster: number; heart?: boolean }) {
+function BedPicture({
+  species,
+  coloring,
+  hamster,
+  heart = true,
+  look = 'strawberry',
+}: {
+  species?: (typeof SPECIES)[number];
+  coloring?: string;
+  hamster: number;
+  heart?: boolean;
+  look?: BedLook;
+}) {
   const w = BED.right - BED.left;
   const top = BED.top - 130;
   const h = BED.bottom - top;
@@ -31,11 +44,11 @@ function BedPicture({ species, coloring, hamster, heart = true }: { species?: (t
     <svg viewBox={`${BED.left} ${top} ${w} ${h}`} style={{ width: `${w * k}px`, height: `${h * k}px` }}>
       {species && pts ? (
         <>
-          <BedBack />
+          <BedBack look={look} />
           <g transform={`scale(${species.size}) translate(${-pts.lieCenter.x} ${-pts.lieBottom})`}>
             <AnimalArt species={species.id} coloring={coloring ?? species.colorings[0]!.id} pose="lie" />
           </g>
-          <BedFront />
+          <BedFront look={look} />
           {heart && spot && (
             <g transform={`translate(${spot.x} ${spot.y}) scale(1.4)`}>
               <HeartShape />
@@ -43,8 +56,18 @@ function BedPicture({ species, coloring, hamster, heart = true }: { species?: (t
           )}
         </>
       ) : (
-        <Bed />
+        <Bed look={look} />
       )}
+    </svg>
+  );
+}
+
+/** Лежанка сбоку, как её несёт Майя. */
+function BedSidePicture({ look, hamster }: { look: BedLook; hamster: number }) {
+  const k = hamster / 200;
+  return (
+    <svg viewBox="-160 -10 320 72" style={{ width: `${320 * k}px`, height: `${72 * k}px` }}>
+      <BedSide look={look} />
     </svg>
   );
 }
@@ -52,8 +75,18 @@ function BedPicture({ species, coloring, hamster, heart = true }: { species?: (t
 function Review() {
   return (
     <main class="r">
-      <h1>На рассмотрении: лежанка</h1>
+      <h1>На рассмотрении: клубничная лежанка</h1>
       <p class="r-muted">Только для разработки. Правки в src/art/ видны здесь сразу, без перезагрузки.</p>
+
+      <section>
+        <h2>Королевская и клубничная, крупно</h2>
+        <div class="r-lawn r-beds">
+          <BedPicture look="royal" hamster={300} />
+          <BedPicture hamster={300} />
+          <BedSidePicture look="royal" hamster={300} />
+          <BedSidePicture look="strawberry" hamster={300} />
+        </div>
+      </section>
 
       <section>
         <h2>В лежанке, крупно</h2>
@@ -68,6 +101,8 @@ function Review() {
       <section>
         <h2>В лежанке, как в вольере: 70 px хомяк</h2>
         <div class="r-lawn r-beds">
+          <BedPicture look="royal" hamster={70} />
+          <BedPicture look="royal" species={SPECIES[0]} hamster={70} />
           <BedPicture hamster={70} />
           {SPECIES.flatMap((s) =>
             s.colorings.slice(0, 2).map((c) => <BedPicture key={`${s.id}-${c.id}`} species={s} coloring={c.id} hamster={70} />),

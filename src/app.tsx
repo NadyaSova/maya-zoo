@@ -8,6 +8,7 @@
 // не ждёт посреди вольера. Приз за 25-го зверька — сцена «Лежанка» сразу после «Новый друг».
 
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { BedLook } from './config/prizes';
 import { findTask, type TaskId } from './config/tasks';
 import * as clock from './logic/clock';
 import {
@@ -59,6 +60,8 @@ interface QueuedScene {
   key: number;
   type: SceneType;
   animal: SceneAnimal | null;
+  /** Вид лежанки в сцене приза. */
+  bedLook: BedLook;
   hideId: string | null;
 }
 
@@ -152,11 +155,12 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     return saved;
   }
 
-  function playScene(type: SceneType, animal: Animal | null, hideId: string | null) {
+  function playScene(type: SceneType, animal: Animal | null, hideId: string | null, bedLook: BedLook = 'royal') {
     const item: QueuedScene = {
       key: ++sceneKey.current,
       type,
       animal: animal ? { species: animal.species, coloring: animal.coloring } : null,
+      bedLook,
       hideId,
     };
     setHealMode(false);
@@ -186,7 +190,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   /** Новый приз: сцена, потом он ждёт посреди вольера, куда его поставят. */
   function showPrize(prize: Prize) {
-    playScene('bed', null, prize.id);
+    playScene('bed', null, prize.id, prize.look);
   }
 
   /**
@@ -457,7 +461,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         />
       )}
       {scene && visible && (
-        <Scene key={scene.key} type={scene.type} animal={scene.animal} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
+        <Scene key={scene.key} type={scene.type} animal={scene.animal} bedLook={scene.bedLook} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
       )}
 
       {saveError && <p class="save-error">Не получилось сохранить: {saveError}</p>}

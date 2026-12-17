@@ -44,8 +44,8 @@ function filledState(): ZooState {
     walkBonus: false,
     nextAnimal: { species: 'cat', coloring: 'calico' },
     prizes: [
-      { id: 'p1', kind: 'bed', completionId: 'c1', createdAt: NOW, x: 0.3, y: 0.7 },
-      { id: 'p2', kind: 'bed', completionId: null, createdAt: NOW + 1, x: null, y: null },
+      { id: 'p1', kind: 'bed', look: 'royal', completionId: 'c1', createdAt: NOW, x: 0.3, y: 0.7 },
+      { id: 'p2', kind: 'bed', look: 'strawberry', completionId: null, createdAt: NOW + 1, x: null, y: null },
     ],
   };
 }
@@ -203,12 +203,20 @@ describe('проверка состояния', () => {
     expect(migrate(v4)).toEqual({ ...filledState(), prizes: [] });
   });
 
+  it('формат 5 (до клубничной лежанки) переводится в 6: все лежанки королевские', () => {
+    const filled = filledState();
+    const v5 = { ...filled, version: 5, prizes: filled.prizes.map(({ look: _l, ...p }) => p) };
+    expect(migrate(v5)).toEqual({ ...filled, prizes: filled.prizes.map((p) => ({ ...p, look: 'royal' })) });
+  });
+
   it('приз с неверными полями отклоняется', () => {
     const prize = filledState().prizes[0]!;
     const withPrize = (patch: Record<string, unknown>) => () => migrate({ ...filledState(), prizes: [{ ...prize, ...patch }] });
     expect(() => migrate({ ...filledState(), prizes: undefined })).toThrow(StateError);
     expect(withPrize({ id: '' })).toThrow(StateError);
     expect(withPrize({ kind: 'sofa' })).toThrow(StateError);
+    expect(withPrize({ look: 'golden' })).toThrow(StateError);
+    expect(withPrize({ look: undefined })).toThrow(StateError);
     expect(withPrize({ completionId: 5 })).toThrow(StateError);
     expect(withPrize({ createdAt: 'вчера' })).toThrow(StateError);
     expect(withPrize({ x: 1.5 })).toThrow(StateError);

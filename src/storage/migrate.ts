@@ -1,7 +1,7 @@
 // Приведение сохранённого или импортированного состояния к текущему формату и строгая проверка.
 // Вызывается при загрузке из базы и при импорте копии.
 
-import { isPrizeKind } from '../config/prizes';
+import { isBedLook, isPrizeKind } from '../config/prizes';
 import { findColoring, isSpeciesId } from '../config/species';
 import { isTaskId } from '../config/tasks';
 import { STATE_VERSION } from '../model/state';
@@ -50,6 +50,8 @@ const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   3: (s) => ({ ...s, version: 4, nextAnimal: null }),
   // 5: призы за каждые 25 зверьков. Зоопарк, который уже был, призов ещё не получал.
   4: (s) => ({ ...s, version: 5, prizes: [] }),
+  // 6: клубничная лежанка. Лежанки, которые уже были, — королевские.
+  5: (s) => ({ ...s, version: 6, prizes: Array.isArray(s.prizes) ? s.prizes.map((p) => (isObject(p) ? { ...p, look: 'royal' } : p)) : s.prizes }),
 };
 
 export function migrate(raw: unknown): ZooState {
@@ -101,6 +103,7 @@ function checkState(s: Raw): ZooState {
 function checkPrize(v: Raw, where: string): Prize {
   if (!isId(v.id)) fail(`${where}.id`);
   if (!isPrizeKind(v.kind)) fail(`${where}.kind`);
+  if (!isBedLook(v.look)) fail(`${where}.look`);
   if (v.completionId !== null && !isId(v.completionId)) fail(`${where}.completionId`);
   if (!isTime(v.createdAt)) fail(`${where}.createdAt`);
   const placed = v.x !== null || v.y !== null;
@@ -108,6 +111,7 @@ function checkPrize(v: Raw, where: string): Prize {
   return {
     id: v.id,
     kind: v.kind,
+    look: v.look,
     completionId: v.completionId,
     createdAt: v.createdAt,
     x: placed ? (v.x as number) : null,

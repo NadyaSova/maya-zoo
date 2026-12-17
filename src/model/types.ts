@@ -1,6 +1,6 @@
 // Состояние приложения. SPEC.md, раздел «Модель данных». Хранится целиком одной записью в IndexedDB.
 
-import type { PrizeKind } from '../config/prizes';
+import type { BedLook, PrizeKind } from '../config/prizes';
 import type { SpeciesId } from '../config/species';
 import type { TaskId } from '../config/tasks';
 
@@ -104,10 +104,12 @@ export interface ZooState {
   prizes: Prize[];
 }
 
-/** Приз: пока только лежанка. */
+/** Приз: пока только лежанка, королевская или клубничная. */
 export interface Prize {
   id: string;
   kind: PrizeKind;
+  /** Вид лежанки: королевская или клубничная. */
+  look: BedLook;
   /** Выполнение, за которое выдан (null — получен в отладке): отмена этой награды убирает приз. */
   completionId: string | null;
   createdAt: number;

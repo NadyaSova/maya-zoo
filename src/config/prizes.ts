@@ -17,3 +17,18 @@ export const PRIZE_EVERY = 25;
 export function isPrizeKind(x: unknown): x is PrizeKind {
   return typeof x === 'string' && PRIZES.some((p) => p.id === x);
 }
+
+/**
+ * Виды лежанки (SPEC.md, «Лежанка»). Рисунок каждого — в src/art/bed.tsx.
+ * Виды распределяются ровно: лежанок одного вида больше, чем другого, не более чем на 1.
+ */
+export const BED_LOOKS = [
+  { id: 'royal', title: 'Королевская' },
+  { id: 'strawberry', title: 'Клубничная' },
+] as const satisfies readonly PrizeConfig[];
+
+export type BedLook = (typeof BED_LOOKS)[number]['id'];
+
+export function isBedLook(x: unknown): x is BedLook {
+  return typeof x === 'string' && BED_LOOKS.some((b) => b.id === x);
+}

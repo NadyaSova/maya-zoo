@@ -12,6 +12,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
 import { BedBack, BedFront } from '../art/bed';
+import type { BedLook } from '../config/prizes';
 import { POSES, type Pose } from '../art/common';
 import { HeartShape } from '../art/heart';
 import { Lawn } from '../art/lawn';
@@ -349,6 +350,7 @@ export function Enclosure({
         placed.map((p, i) => (
           <ZooBed
             key={p.id}
+            look={p.look}
             at={layout.beds[i]!}
             k={k}
             z={Math.round(layout.beds[i]!.y)}
@@ -357,7 +359,7 @@ export function Enclosure({
             onSelect={() => toggle('bed', p.id)}
           />
         ))}
-      {layout && waiting && <ZooBed key={waiting.id} at={placeIn(0.5, 0.5, layout.bedField)} k={k} z={WAITING_Z} waiting />}
+      {layout && waiting && <ZooBed key={waiting.id} look={waiting.look} at={placeIn(0.5, 0.5, layout.bedField)} k={k} z={WAITING_Z} waiting />}
       {layout &&
         animals.map((a, i) => (
           <Wanderer
@@ -857,6 +859,7 @@ function RisingHeart({ x, y, w, onDone }: { x: number; y: number; w: number; onD
 }
 
 interface ZooBedProps {
+  look: BedLook;
   /** Точка на подушке (начало координат BED), px вольера. */
   at: Point;
   /** px на единицу рисунка: размер хомяка / 200. */
@@ -878,7 +881,7 @@ interface ZooBedProps {
  * Лежанка на траве: два слоя, BedBack и BedFront, с z-index по глубине — жилец лежит между ними.
  * Поставили или переставили — «плюхается» на новое место.
  */
-function ZooBed({ at, k, z, waiting = false, selectable = false, selected = false, onSelect }: ZooBedProps) {
+function ZooBed({ look, at, k, z, waiting = false, selectable = false, selected = false, onSelect }: ZooBedProps) {
   const backRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLDivElement>(null);
   const w = (BED.right - BED.left) * k;
@@ -933,14 +936,14 @@ function ZooBed({ at, k, z, waiting = false, selectable = false, selected = fals
         <div class="zoo-halo" />
         <div ref={backRef} class="zoo-part zoo-bed-part">
           <svg viewBox={viewBox} aria-hidden="true">
-            <BedBack />
+            <BedBack look={look} />
           </svg>
         </div>
       </div>
       <div class={cls} style={style(z + 1)} onPointerDown={tap}>
         <div ref={frontRef} class="zoo-part zoo-bed-part">
           <svg viewBox={viewBox} aria-hidden="true">
-            <BedFront />
+            <BedFront look={look} />
           </svg>
         </div>
       </div>

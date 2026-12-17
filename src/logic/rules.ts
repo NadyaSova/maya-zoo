@@ -2,7 +2,7 @@
 // «Пропуски и болезнь», «Награда и лечение», «Режим прогулки» и «Призы за каждые 25 зверьков». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
-import { PRIZE_EVERY, PRIZES } from '../config/prizes';
+import { BED_LOOKS, PRIZE_EVERY, PRIZES, type BedLook } from '../config/prizes';
 import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
@@ -162,13 +162,27 @@ export function prizeOwed(prizes: readonly Prize[], animalCount: number): boolea
 }
 
 /**
- * Новый приз, ещё не поставленный: вид — равновероятно из каталога призов (src/config/prizes.ts).
- * completionId — за какое выполнение (null — в отладке).
+ * Новый приз, ещё не поставленный: вид — равновероятно из каталога призов (src/config/prizes.ts),
+ * вид лежанки — newBedLook. completionId — за какое выполнение (null — в отладке).
  */
 export function newPrize(state: ZooState, completionId: string | null, now: number, rng: Rng): Prize {
   const kind = pickFrom(PRIZES, rng).id;
   const id = newId('p', now, rng, new Set(state.prizes.map((p) => p.id)));
-  return { id, kind, completionId, createdAt: now, x: null, y: null };
+  const look = newBedLook(state.prizes, rng);
+  return { id, kind, look, completionId, createdAt: now, x: null, y: null };
+}
+
+/**
+ * Вид новой лежанки: лежанок одного вида больше, чем другого, не более чем на 1. Поэтому выбор — равновероятно
+ * из видов, которых сейчас меньше всего. Считаются все лежанки, и отладочные.
+ */
+export function newBedLook(prizes: readonly Prize[], rng: Rng): BedLook {
+  const count = (look: BedLook) => prizes.filter((p) => p.kind === 'bed' && p.look === look).length;
+  const fewest = Math.min(...BED_LOOKS.map((b) => count(b.id)));
+  return pickFrom(
+    BED_LOOKS.filter((b) => count(b.id) === fewest),
+    rng,
+  ).id;
 }
 
 /**
