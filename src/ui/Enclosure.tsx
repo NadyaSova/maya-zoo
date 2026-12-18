@@ -26,6 +26,7 @@ import {
   bedWay,
   freeWanderTarget,
   HOME_GAP,
+  homeRoute,
   isClear,
   layoutAnimals,
   placeIn,
@@ -236,6 +237,33 @@ export function Enclosure({
   /** Текущее для проверки по таймеру: она идёт и между перерисовками. */
   const live = useRef({ animals, placed, hiddenIds, chosen, layout });
   live.current = { animals, placed, hiddenIds, chosen, layout };
+  /**
+   * «Номер лежанки:зверёк» → есть ли у зверька дорога к лежанке, когда все стоят по домам (как их расставила Майя).
+   * Запоминается до новой раскладки или другого набора видимых зверьков.
+   */
+  const homeReach = useRef({ key: null as unknown, hidden: '', map: new Map<string, boolean>() }).current;
+
+  /**
+   * Дорога к лежанке из дома в обход домов соседей и других лежанок. Без этой проверки зверька, запертого
+   * соседями, звали, пока соседи гуляли в стороне, а назад он шёл уже прямо по ним.
+   */
+  const reachesFromHome = (a: ZooAnimal, bedIndex: number): boolean => {
+    const { animals, hiddenIds, layout } = live.current;
+    if (!layout) return false;
+    const hidden = [...hiddenIds].join(';');
+    if (homeReach.key !== layout || homeReach.hidden !== hidden) {
+      homeReach.key = layout;
+      homeReach.hidden = hidden;
+      homeReach.map.clear();
+    }
+    const id = `${bedIndex}:${a.id}`;
+    const known = homeReach.map.get(id);
+    if (known !== undefined) return known;
+    const scales = animals.map((b) => (hiddenIds.has(b.id) ? null : speciesSize(b.species)));
+    const ok = homeRoute(layout, scales, animals.indexOf(a), bedIndex, liftOf(a.species, layout.size)) !== null;
+    homeReach.map.set(id, ok);
+    return ok;
+  };
 
   /** Отпустить жильцов, которым пора, и позвать новых к пустым лежанкам. Поменялось — перерисовать. */
   const tickBeds = () => {
@@ -270,8 +298,10 @@ export function Enclosure({
         (a) => !a.sick && !hiddenIds.has(a.id) && !busy.has(a.id) && !(chosen?.kind === 'animal' && chosen.id === a.id),
       );
       // Зовём только того, у кого есть дорога к лежанке в обход соседей: иначе он шёл бы прямо по ним.
-      // Сначала — не тот, кто лежал здесь последним; среди них — в случайном порядке, не больше ROUTE_TRIES проверок.
-      const shuffled = [...free].sort(() => Math.random() - 0.5);
+      // Дорога нужна и от его дома, когда все стоят по домам (reachesFromHome), и от того места, где он сейчас.
+      // Сначала — не тот, кто лежал здесь последним; среди них — в случайном порядке, не больше ROUTE_TRIES проверок
+      // дороги «сейчас» (дорога от дома запоминается и много раз не ищется).
+      const shuffled = [...free].filter((a) => reachesFromHome(a, bedIndex)).sort(() => Math.random() - 0.5);
       const order = [...shuffled.filter((a) => a.id !== lastIn.get(bed.id)), ...shuffled.filter((a) => a.id === lastIn.get(bed.id))];
       const pillow = layout?.beds[bedIndex];
       const animal =

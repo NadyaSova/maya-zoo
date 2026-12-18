@@ -16,6 +16,7 @@ import {
   fieldFor,
   freeWanderTarget,
   HOME_GAP,
+  homeRoute,
   isClear,
   layoutAnimals,
   MIN_SIZE,
@@ -408,5 +409,34 @@ describe('wayAround и bedRoute: дорога в обход соседей', () 
   it('вход занят соседом — дороги нет', () => {
     const bed = { x: 500, y: 400 };
     expect(bedRoute(bed, { x: 500, y: 600 }, [bedEntry(bed, SIZE, LIFT)], SIZE, 1, LIFT, FIELD)).toBeNull();
+  });
+});
+
+describe('homeRoute: дорога к лежанке, когда все стоят по домам', () => {
+  const SIZE = 100;
+  const LIFT = 5;
+  const FIELD: Field = { left: 50, right: 950, top: 120, bottom: 640 };
+  const BED_AT: Point = { x: 500, y: 250 };
+  const HAMSTER: Point = { x: 500, y: 560 };
+  /** Ряд соседей поперёк вольера между хомяком и лежанкой. */
+  const ROW = Array.from({ length: 23 }, (_, i) => ({ x: 50 + i * 41, y: 430 }));
+  const at = (homes: Point[], beds: Point[] = [BED_AT]) => ({ size: SIZE, fields: homes.map(() => FIELD), homes, beds });
+
+  it('соседи по домам заперли хомяка — дороги нет; кого нет в вольере, тот не мешает', () => {
+    const homes = [HAMSTER, ...ROW];
+    expect(homeRoute(at(homes), homes.map(() => 1), 0, 0, LIFT)).toBeNull();
+    expect(homeRoute(at(homes), [1, ...ROW.map(() => null)], 0, 0, LIFT)).not.toBeNull();
+  });
+
+  it('соседи в стороне — дорога есть, кончается у входа в лежанку', () => {
+    const homes = [HAMSTER, { x: 150, y: 400 }, { x: 850, y: 400 }];
+    expect(homeRoute(at(homes), [1, 1.5, 1.5], 0, 0, LIFT)?.at(-1)).toEqual(bedEntry(BED_AT, SIZE, LIFT));
+  });
+
+  it('другая лежанка стоит на дороге — она тоже мешает, своя — нет', () => {
+    const homes = [HAMSTER];
+    const entry = bedEntry(BED_AT, SIZE, LIFT);
+    expect(homeRoute(at(homes, [BED_AT, entry]), [1], 0, 0, LIFT)).toBeNull();
+    expect(homeRoute(at(homes, [BED_AT, { x: 900, y: 600 }]), [1], 0, 0, LIFT)).not.toBeNull();
   });
 });

@@ -509,6 +509,25 @@ export function bedRoute(
   return wayAround(from, entry, others, bed, size, scale, lift, field);
 }
 
+/**
+ * Дорога к лежанке bedIndex от дома зверька i, когда все стоят по домам (как их расставили): в обход домов
+ * соседей и других лежанок. scales[j] — во сколько раз зверёк j крупнее хомяка; null — его сейчас нет
+ * в вольере, он не мешает. lift — как у bedRoute, для зверька i. Дороги нет — null.
+ */
+export function homeRoute(
+  layout: Pick<Layout, 'size' | 'fields' | 'homes' | 'beds'>,
+  scales: readonly (number | null)[],
+  i: number,
+  bedIndex: number,
+  lift: number,
+): Point[] | null {
+  const others: Spot[] = [
+    ...layout.homes.flatMap((h, j) => (j === i || scales[j] == null ? [] : [{ ...h, s: scales[j] }])),
+    ...layout.beds.flatMap((b, j) => (j === bedIndex ? [] : [{ ...b, s: BED_SPOT }])),
+  ];
+  return bedRoute(layout.beds[bedIndex]!, layout.homes[i]!, others, layout.size, scales[i] ?? 1, lift, layout.fields[i]!);
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
