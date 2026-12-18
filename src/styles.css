@@ -1022,6 +1022,12 @@ body {
   font-size: 32px;
 }
 
+.animals-title-star {
+  width: 36px;
+  height: 36px;
+  vertical-align: -6px;
+}
+
 .animals-list {
   display: flex;
   flex-wrap: wrap;
@@ -1053,6 +1059,7 @@ body {
 }
 
 .animals-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1062,6 +1069,16 @@ body {
 
 .animals-pic {
   width: 94%;
+  height: auto;
+}
+
+/* Редкая раскраска: звёздочка в углу карточки, как в сцене «Новый друг» */
+.animals-star {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 30%;
+  max-width: 36px;
   height: auto;
 }
 
@@ -1079,8 +1096,8 @@ body {
   opacity: 0.75;
 }
 
-/* Такой раскраски в зоопарке пока нет */
-.animals-none {
+/* Такой раскраски в зоопарке пока нет: всё бледное, кроме звёздочки */
+.animals-none > :not(.animals-star) {
   opacity: 0.35;
 }
 

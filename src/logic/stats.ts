@@ -1,7 +1,7 @@
 // Статистика для экрана настроек. SPEC.md, раздел «Статистика».
 // Чистые функции: время приходит параметром, состояние не меняется.
 
-import { SPECIES, type ColoringConfig, type SpeciesId } from '../config/species';
+import { RARITY_WEIGHT, SPECIES, findColoring, isRare, type ColoringConfig, type SpeciesId } from '../config/species';
 import { TASKS, type TaskId } from '../config/tasks';
 import type { DayKey, ZooState } from '../model/types';
 import { dayKey, nextDay } from './days';
@@ -90,8 +90,8 @@ export interface SpeciesCount {
 }
 
 /**
- * Зверьки по видам и раскраскам, в порядке каталога (config/species.ts). Есть все раскраски, и те, которых
- * в зоопарке нет (count 0). Больные и кубические считаются вместе с остальными.
+ * Зверьки по видам и раскраскам. Виды — в порядке каталога (config/species.ts), раскраски вида — сначала обычные,
+ * потом редкие, потом очень редкие, внутри — в порядке каталога. Есть все раскраски, и те, которых в зоопарке нет (count 0). Больные и кубические считаются вместе с остальными.
  */
 export function animalsByColoring(state: ZooState): SpeciesCount[] {
   return SPECIES.map((s) => {
@@ -100,9 +100,16 @@ export function animalsByColoring(state: ZooState): SpeciesCount[] {
       species: s.id,
       title: s.title,
       total: own.length,
-      colorings: s.colorings.map((c) => ({ coloring: c, count: own.filter((a) => a.coloring === c.id).length })),
+      colorings: [...s.colorings]
+        .sort((a, b) => RARITY_WEIGHT[b.rarity] - RARITY_WEIGHT[a.rarity])
+        .map((c) => ({ coloring: c, count: own.filter((a) => a.coloring === c.id).length })),
     };
   });
+}
+
+/** Сколько в зоопарке зверьков редких и очень редких раскрасок. */
+export function rareAnimals(state: ZooState): number {
+  return state.animals.filter((a) => isRare(findColoring(a.species, a.coloring)?.rarity)).length;
 }
 
 /** Месяц календаря: год и номер месяца 1..12. */

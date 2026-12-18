@@ -5,7 +5,7 @@ import { createInitialState } from '../model/state';
 import type { Animal, Completion, ZooState } from '../model/types';
 import { createRng } from './rng';
 import { processMissedDays } from './rules';
-import { animalsByColoring, compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth } from './stats';
+import { animalsByColoring, compareMonths, counters, dayStatus, monthGrid, monthOf, rareAnimals, shiftMonth } from './stats';
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -101,6 +101,41 @@ describe('animalsByColoring', () => {
     expect(list.map((x) => x.species)).toEqual(SPECIES.map((x) => x.id));
     expect(list.map((x) => x.colorings.length)).toEqual(SPECIES.map((x) => x.colorings.length));
     expect(list.flatMap((x) => x.colorings).every((c) => c.count === 0)).toBe(true);
+  });
+});
+
+describe('порядок раскрасок в animalsByColoring', () => {
+  it('сначала обычные, потом редкие, потом очень редкие', () => {
+    const list = animalsByColoring(zoo());
+    const order = ['common', 'rare', 'very-rare'];
+    for (const s of list) {
+      const ranks = s.colorings.map((c) => order.indexOf(c.coloring.rarity));
+      expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    }
+    expect(list.find((s) => s.species === 'snake')!.colorings.map((c) => c.coloring.id)).toEqual([
+      'green',
+      'yellow',
+      'python-brown',
+      'coral-striped',
+      'python-yellow',
+    ]);
+  });
+});
+
+describe('rareAnimals', () => {
+  it('считает редких и очень редких, вместе с больными и кубическими', () => {
+    const s = zoo([], [
+      animal(1),
+      { ...animal(2, true), coloring: 'gray-triangle' },
+      { ...animal(3), species: 'cat', coloring: 'calico', blocky: true },
+      { ...animal(4), species: 'snake', coloring: 'python-yellow' },
+      { ...animal(5), species: 'snake', coloring: 'python-brown' },
+    ]);
+    expect(rareAnimals(s)).toBe(3);
+  });
+
+  it('пустой зоопарк — 0', () => {
+    expect(rareAnimals(zoo())).toBe(0);
   });
 });
 

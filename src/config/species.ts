@@ -12,7 +12,7 @@ export type Rarity = 'common' | 'rare' | 'very-rare';
  */
 export const RARITY_WEIGHT: Record<Rarity, number> = { common: 6, rare: 2, 'very-rare': 1 };
 
-/** Редкая или очень редкая: в сцене «Новый друг» звёздочка и «Редкий!». */
+/** Редкая или очень редкая: в сцене «Новый друг» звёздочка и «Редкий!», звёздочка и на странице «Кто живёт в зоопарке». */
 export function isRare(rarity: Rarity | undefined): boolean {
   return rarity === 'rare' || rarity === 'very-rare';
 }

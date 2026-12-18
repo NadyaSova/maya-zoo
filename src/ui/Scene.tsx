@@ -13,6 +13,7 @@ import { Maya } from '../art/maya';
 import { HOLD_SCALE } from '../art/mayaRig';
 import { Medkit, Pill } from '../art/medkit';
 import { ART_POINTS, HELD_CENTER } from '../art/points';
+import { Star } from '../art/star';
 import type { BedLook, PrizeKind } from '../config/prizes';
 import { findColoring, isRare, type SpeciesId } from '../config/species';
 import { ANIMAL_SCALE, GROUND, PRIZE_SCALE, PRIZE_SHAPE, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
@@ -274,16 +275,10 @@ function Hearts({ x, y, k }: { x: number; y: number; k: number }) {
 /** Золотая звёздочка и «Редкий!»: звёздочка вырастает с поворотом и чуть перескакивает размер. */
 function RareStar({ x, y, k }: { x: number; y: number; k: number }) {
   const grow = k < 0.7 ? (k / 0.7) * 1.2 : 1.2 - ((k - 0.7) / 0.3) * 0.2;
-  const points = Array.from({ length: 10 }, (_, i) => {
-    const r = i % 2 ? 13 : 30;
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    return `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
-  }).join(' ');
   return (
     <g transform={`translate(${x} ${y})`}>
       <g transform={`rotate(${(1 - k) * -90}) scale(${grow})`}>
-        <polygon points={points} fill="#ffd23f" stroke="#d89a00" stroke-width={3} stroke-linejoin="round" />
-        <circle cx={-6} cy={-8} r={4} fill="#ffffff" opacity={0.7} />
+        <Star />
       </g>
       <text
         x={40}
