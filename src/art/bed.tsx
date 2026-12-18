@@ -2,7 +2,7 @@
 // - королевская: бортик — бордовый бархат со стяжкой пуговицами, подушка алая с золотым кантом, на переднем
 //   бортике посередине — корона;
 // - клубничная: бортик — клубнично-красный с жёлтыми семечками в ямках, подушка розовая со сливочным кантом,
-//   на переднем бортике посередине — зелёный клубничный хвостик.
+//   на переднем бортике посередине — зелёный клубничный хвостик, по бокам от него — по белому цветку клубники.
 // Снизу у обеих резная рама: у королевской золотая, у клубничной тёмно-зелёная, как тёмные листья клубники. В стиле зверьков: плоская заливка, обводка темнее заливки, тень на траве.
 //
 // Две части, чтобы зверёк лежал внутри, а не поверх: BedBack (задний бортик и подушка — под зверьком)
@@ -52,6 +52,10 @@ const BUTTON = '#4a0816';
 /** Клубничная: семечки. */
 const SEED = '#ffe066';
 const SEED_LINE = '#c4901c';
+/** Клубничная: цветки по бокам от хвостика. */
+const PETAL = '#ffffff';
+const PETAL_LINE = '#d9a3a8';
+const FLOWER_HEART = '#ffd23f';
 
 type Oval = { cx: number; cy: number; rx: number; ry: number };
 
@@ -106,7 +110,8 @@ const BUTTON_XS = [-100, -50, 0, 50, 100];
 
 /**
  * Семечки клубники — рядами в шахматном порядке, как на ягоде. На заднем бортике — два ряда по овалам
- * между бликом и подушкой и по одному с боков; на переднем — два ряда, середина свободна под хвостик.
+ * между бликом и подушкой и по одному с боков; на переднем — два ряда, свободны середина под хвостик
+ * и места под цветки.
  */
 const BACK_SEED_ROWS: { o: Oval; xs: number[] }[] = [
   { o: { cx: 0, cy: -20, rx: 138, ry: 53 }, xs: [-120, -90, -60, -30, 0, 30, 60, 90, 120] },
@@ -118,9 +123,13 @@ const BACK_SEEDS = [
   { x: 140, y: -31 },
 ];
 const FRONT_SEEDS = [
-  ...[-126, -94, -62, 62, 94, 126].map((x) => ({ x, y: frontY(x, 0.55) })),
-  ...[-110, -78, -46, 46, 78, 110].map((x) => ({ x, y: frontY(x, 0.84) })),
+  ...[-126, -95, -57, 57, 95, 126].map((x) => ({ x, y: frontY(x, 0.55) })),
+  ...[-110, -46, 46, 110].map((x) => ({ x, y: frontY(x, 0.84) })),
 ];
+
+/** Цветки клубники на переднем бортике: между хвостиком и краем, ниже блика. */
+const FLOWER_X = 78;
+const FRONT_FLOWERS = [-FLOWER_X, FLOWER_X].map((x) => ({ x, y: frontY(x, 0.68) }));
 
 /** Пуговица стяжки: тёмная пуговка и четыре складки бархата от неё. */
 function TuftButton({ x, y }: { x: number; y: number }) {
@@ -210,6 +219,22 @@ function Stem({ x, y }: { x: number; y: number }) {
   );
 }
 
+/** Цветок клубники: пять круглых белых лепестков, между ними — кончики чашелистиков, жёлтая серединка. Радиус — 13. */
+function Flower({ x, y }: { x: number; y: number }) {
+  const turns = [0, 72, 144, 216, 288];
+  return (
+    <g transform={`translate(${x} ${y})`} stroke-linejoin="round">
+      {turns.map((a) => (
+        <path key={a} d="M-3 6 L0 13 L3 6 Z" fill={LEAF} stroke={LEAF_LINE} stroke-width={1.2} transform={`rotate(${a})`} />
+      ))}
+      {turns.map((a) => (
+        <circle key={a} cx={0} cy={-7.2} r={5.2} fill={PETAL} stroke={PETAL_LINE} stroke-width={1.2} transform={`rotate(${a})`} />
+      ))}
+      <circle cx={0} cy={0} r={4} fill={FLOWER_HEART} stroke={SEED_LINE} stroke-width={1.2} />
+    </g>
+  );
+}
+
 /** Задний бортик и подушка: рисуются до зверька. */
 export function BedBack({ look = 'royal' }: { look?: BedLook }) {
   const colors = COLORS[look];
@@ -254,6 +279,9 @@ export function BedFront({ look = 'royal' }: { look?: BedLook }) {
           {FRONT_SEEDS.map((p) => (
             <Seed key={`${p.x}:${p.y}`} {...p} />
           ))}
+          {FRONT_FLOWERS.map((p) => (
+            <Flower key={p.x} {...p} />
+          ))}
           <Stem x={0} y={ovalY(OUTER, 0, false) - 22} />
         </>
       )}
@@ -280,10 +308,10 @@ const SIDE_SEAM = SIDE_BOTTOM - SIDE_FRAME;
 /** Бортик сбоку: пухлый верх, подушки не видно — её закрывает бортик. */
 const SIDE_VELVET = `M-150 ${SIDE_SEAM} V${SIDE_TOP + 18} Q-150 ${SIDE_TOP} -126 ${SIDE_TOP} Q0 ${SIDE_TOP - 5} 126 ${SIDE_TOP} Q150 ${SIDE_TOP} 150 ${SIDE_TOP + 18} V${SIDE_SEAM} Z`;
 const SIDE_FRAME_PATH = `M-153 ${SIDE_SEAM} H153 V${SIDE_BOTTOM - 6} Q153 ${SIDE_BOTTOM} 147 ${SIDE_BOTTOM} H-147 Q-153 ${SIDE_BOTTOM} -153 ${SIDE_BOTTOM - 6} Z`;
-/** Семечки сбоку: два ряда в шахматном порядке, середина свободна под хвостик. */
+/** Семечки сбоку: два ряда в шахматном порядке, свободны середина под хвостик и места под цветки. */
 const SIDE_SEEDS = [
-  ...[-128, -96, -64, 64, 96, 128].map((x) => ({ x, y: SIDE_TOP + 17 })),
-  ...[-112, -80, -48, 48, 80, 112].map((x) => ({ x, y: SIDE_TOP + 32 })),
+  ...[-128, -99, -57, 57, 99, 128].map((x) => ({ x, y: SIDE_TOP + 17 })),
+  ...[-112, -48, 48, 112].map((x) => ({ x, y: SIDE_TOP + 32 })),
 ];
 
 /** Лежанка сбоку, без тени: Майя несёт её в сцене. */
@@ -304,6 +332,9 @@ export function BedSide({ look = 'royal' }: { look?: BedLook }) {
         <>
           {SIDE_SEEDS.map((p) => (
             <Seed key={`${p.x}:${p.y}`} {...p} />
+          ))}
+          {[-FLOWER_X, FLOWER_X].map((x) => (
+            <Flower key={x} x={x} y={SIDE_TOP + 27} />
           ))}
           <Stem x={0} y={SIDE_SEAM - 18} />
         </>
