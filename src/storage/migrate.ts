@@ -52,6 +52,8 @@ const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   4: (s) => ({ ...s, version: 5, prizes: [] }),
   // 6: клубничная лежанка. Лежанки, которые уже были, — королевские.
   5: (s) => ({ ...s, version: 6, prizes: Array.isArray(s.prizes) ? s.prizes.map((p) => (isObject(p) ? { ...p, look: 'royal' } : p)) : s.prizes }),
+  // 7: волшебный куб. Все зверьки, которые уже были, — обычные.
+  6: (s) => ({ ...s, version: 7, animals: Array.isArray(s.animals) ? s.animals.map((a) => (isObject(a) ? { ...a, blocky: false } : a)) : s.animals }),
 };
 
 export function migrate(raw: unknown): ZooState {
@@ -103,20 +105,23 @@ function checkState(s: Raw): ZooState {
 function checkPrize(v: Raw, where: string): Prize {
   if (!isId(v.id)) fail(`${where}.id`);
   if (!isPrizeKind(v.kind)) fail(`${where}.kind`);
-  if (!isBedLook(v.look)) fail(`${where}.look`);
   if (v.completionId !== null && !isId(v.completionId)) fail(`${where}.completionId`);
   if (!isTime(v.createdAt)) fail(`${where}.createdAt`);
   const placed = v.x !== null || v.y !== null;
   if (placed && (!isUnit(v.x) || !isUnit(v.y))) fail(`${where}: x, y — оба null или оба в 0..1`);
-  return {
+  const base = {
     id: v.id,
-    kind: v.kind,
-    look: v.look,
     completionId: v.completionId,
     createdAt: v.createdAt,
     x: placed ? (v.x as number) : null,
     y: placed ? (v.y as number) : null,
   };
+  if (v.kind === 'bed') {
+    if (!isBedLook(v.look)) fail(`${where}.look`);
+    return { ...base, kind: 'bed', look: v.look };
+  }
+  if (v.look !== null) fail(`${where}.look`);
+  return { ...base, kind: 'cube', look: null };
 }
 
 function checkLook(v: unknown): AnimalLook {
@@ -142,6 +147,7 @@ function checkAnimal(v: Raw, where: string): Animal {
   if (typeof v.sick !== 'boolean') fail(`${where}.sick`);
   if (v.sick ? !isDay(v.sickSince) : v.sickSince !== null) fail(`${where}.sickSince`);
   if (!isUnit(v.x) || !isUnit(v.y)) fail(`${where}: x, y вне 0..1`);
+  if (typeof v.blocky !== 'boolean') fail(`${where}.blocky`);
   return {
     id: v.id,
     species: v.species,
@@ -151,6 +157,7 @@ function checkAnimal(v: Raw, where: string): Animal {
     sickSince: v.sickSince as DayKey | null,
     x: v.x,
     y: v.y,
+    blocky: v.blocky,
   };
 }
 

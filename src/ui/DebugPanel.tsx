@@ -1,9 +1,10 @@
 // Отладочная панель: видна только в отладочном режиме (storage/debugMode.ts), в левом нижнем углу,
-// поверх вольера и экрана таймера. Переводит часы приложения, добавляет зверьков, болезни, лекарства и лежанку,
+// поверх вольера и экрана таймера. Переводит часы приложения, добавляет зверьков, болезни, лекарства и призы,
 // стирает отладочный зоопарк или берёт копию настоящего. Настоящий зоопарк отсюда не меняется.
 // Оранжевая рамка по краю экрана — чтобы не отдать планшет Майе, забыв выйти из отладки.
 
 import { useEffect, useState } from 'preact/hooks';
+import { PRIZES } from '../config/prizes';
 import * as clock from '../logic/clock';
 import { dayKey } from '../logic/days';
 import { addMedicine, addPrize, addTestAnimals, makeSick, startWalkMode } from '../logic/debug';
@@ -117,15 +118,18 @@ export function DebugPanel({ state, onClock, onChange, onPrize, onReplace, onLea
             <button type="button" onClick={() => onChange(startWalkMode(state, clock.now()))}>
               прогулка на час
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const { state: next, prize } = addPrize(state, 'bed', clock.now(), Math.random);
-                onPrize(next, prize);
-              }}
-            >
-              + лежанка
-            </button>
+            {PRIZES.map(({ id, title }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  const { state: next, prize } = addPrize(state, id, clock.now(), Math.random);
+                  onPrize(next, prize);
+                }}
+              >
+                + {title.toLowerCase()}
+              </button>
+            ))}
             <button type="button" onClick={() => void onTakeReal()}>
               взять настоящий
             </button>

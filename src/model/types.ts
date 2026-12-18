@@ -1,6 +1,6 @@
 // Состояние приложения. SPEC.md, раздел «Модель данных». Хранится целиком одной записью в IndexedDB.
 
-import type { BedLook, PrizeKind } from '../config/prizes';
+import type { BedLook } from '../config/prizes';
 import type { SpeciesId } from '../config/species';
 import type { TaskId } from '../config/tasks';
 
@@ -19,6 +19,8 @@ export interface Animal {
   /** Место в вольере: доли 0..1 от ширины и высоты. */
   x: number;
   y: number;
+  /** Кубический: превращён волшебным кубом (SPEC.md, «Волшебный куб»), рисуется квадратиками. */
+  blocky: boolean;
 }
 
 export type Reward = { kind: 'animal'; animalId: string } | { kind: 'medicine' };
@@ -104,17 +106,28 @@ export interface ZooState {
   prizes: Prize[];
 }
 
-/** Приз: пока только лежанка, королевская или клубничная. */
-export interface Prize {
-  id: string;
-  kind: PrizeKind;
+/** Приз: лежанка или волшебный куб. */
+export type Prize = BedPrize | CubePrize;
+
+export interface BedPrize extends PrizeBase {
+  kind: 'bed';
   /** Вид лежанки: королевская или клубничная. */
   look: BedLook;
+}
+
+export interface CubePrize extends PrizeBase {
+  kind: 'cube';
+  /** У куба один вид. */
+  look: null;
+}
+
+interface PrizeBase {
+  id: string;
   /** Выполнение, за которое выдан (null — получен в отладке): отмена этой награды убирает приз. */
   completionId: string | null;
   createdAt: number;
   /**
-   * Место в вольере: доли 0..1 поля лежанки (src/ui/layout.ts, bedField); null — ещё не поставлен,
+   * Место в вольере: доли 0..1 поля приза (src/ui/layout.ts, bedField и cubeField); null — ещё не поставлен,
    * ждёт посреди вольера. x и y либо оба числа, либо оба null.
    */
   x: number | null;

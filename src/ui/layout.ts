@@ -1,10 +1,10 @@
-// Раскладка вольера: размер зверьков, где их дом и куда они бродят. Чистые функции, всё в пикселях вольера.
+// Раскладка вольера: размер зверьков, где их дом (откуда они начинают гулять) и куда они бродят. Чистые функции, всё в пикселях вольера.
 // Точка зверька — его лапы (середина нижнего края рисунка): по ней считается и место, и порядок наложения.
 // Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
 // больше места до соседей и больше запаса до краёв вольера.
-// Лежанки (призы) — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
+// Лежанки и волшебный куб (призы) — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
 
-import { BED } from '../art/points';
+import { BED, CUBE } from '../art/points';
 import type { Rng } from '../logic/rng';
 
 export interface Box {
@@ -39,14 +39,16 @@ export interface Layout {
   field: Field;
   /** Поле каждого зверька — с запасом под его размер, в том же порядке, что и зверьки. */
   fields: Field[];
-  /** Дом каждого зверька — в том же порядке, что и зверьки. */
+  /** Дом каждого зверька: отсюда он начинает гулять, когда открыли приложение. В том же порядке, что и зверьки. */
   homes: Point[];
-  /** Как далеко от дома зверёк уходит. */
-  radius: number;
   /** Где может стоять лежанка: точка на подушке (начало координат BED). */
   bedField: Field;
   /** Поставленные лежанки — точка на подушке, в том же порядке, что и лежанки на входе. */
   beds: Point[];
+  /** Где может стоять волшебный куб: точка — середина его нижнего края (начало координат CUBE). */
+  cubeField: Field;
+  /** Поставленные кубы, в том же порядке, что и на входе. */
+  cubes: Point[];
 }
 
 /**
@@ -57,6 +59,13 @@ export interface Layout {
 export const BED_SPOT = 2.1;
 /** Сколько места лежанка занимает в вольере, в хомяках: как тигр (1.5²). Зверьки от этого мельче, как от тигра. */
 const BED_LOAD = 1.5 ** 2;
+/**
+ * Во сколько раз волшебный куб в вольере крупнее, чем в единицах рисунка хомяка: иначе среди 75 зверьков
+ * он терялся и в него трудно было попасть пальцем.
+ */
+export const CUBE_SIZE = 1.4;
+/** Волшебный куб среди зверьков — неподвижный сосед такого размера (в хомяках). */
+export const CUBE_SPOT = 1.2 * CUBE_SIZE;
 
 /** Мельче зверьки не становятся, сколько бы их ни было. */
 export const MIN_SIZE = 70;
@@ -125,6 +134,14 @@ export function bedField(box: Box, size: number): Field {
   const bottom = box.h - bottomMargin(box.h) - BED.base * k;
   const top = Math.min(bottom, fieldFor(box, size).top + BED_TOP_ROOM * size);
   return { left, right, top, bottom };
+}
+
+/** Где может стоять волшебный куб: по бокам — край рисунка с тенью, сверху и снизу — как лапы хомяка. */
+export function cubeField(box: Box, size: number): Field {
+  const k = (size / 200) * CUBE_SIZE;
+  const left = -CUBE.left * k;
+  const { top, bottom } = fieldFor(box, size);
+  return { left, right: Math.max(left, box.w - CUBE.right * k), top, bottom };
 }
 
 /** Точка в вольере → доли 0..1 поля (обратно placeIn). Поле в точку — середина. Вне поля — за 0..1. */
@@ -206,22 +223,6 @@ export function spread(
   return p.map((q) => ({ x: q.x * sx, y: q.y * sy }));
 }
 
-/** Как далеко зверёк уходит от дома: чем теснее, тем ближе. */
-export function wanderRadius(count: number, size: number, f: Field): number {
-  const area = (f.right - f.left + size * GAP_X) * (f.bottom - f.top + size * GAP_Y);
-  return Math.min(size * 0.8, 0.35 * Math.sqrt(area / Math.max(count, 1)));
-}
-
-/** Следующая точка прогулки: рядом с домом, по глубине вдвое ближе, в пределах вольера. */
-export function wanderTarget(home: Point, radius: number, f: Field, rng: Rng): Point {
-  const angle = rng() * 2 * Math.PI;
-  const r = radius * (0.3 + 0.7 * rng());
-  return {
-    x: clamp(home.x + Math.cos(angle) * r, f.left, f.right),
-    y: clamp(home.y + Math.sin(angle) * r * 0.5, f.top, f.bottom),
-  };
-}
-
 /**
  * Не налезает ли точка на соседей: до каждого не меньше gap (эллипс в долях размера хомяка),
  * умноженного на средний размер пары. scale — размер того, кто идёт.
@@ -231,57 +232,78 @@ export function isClear(p: Point, others: readonly Spot[], size: number, gap: Ga
 }
 
 /**
- * Точка прогулки, где рядом нет соседей (others — где они стоят или куда идут).
- * Пробует несколько случайных точек; если все заняты — null, зверёк остаётся на месте.
+ * Можно ли пройти из from в to напрямик: по дороге до каждого соседа не меньше gap (как в isClear).
+ * Если сосед уже сейчас ближе, мешает, только если дорога ведёт ещё ближе к нему: отойти от него можно.
  */
-export function freeWanderTarget(
-  home: Point,
-  radius: number,
-  f: Field,
-  others: readonly Spot[],
-  size: number,
-  gap: Gap,
-  rng: Rng,
-  tries = 12,
-  scale = 1,
-): Point | null {
+export function isWayClear(from: Point, to: Point, others: readonly Spot[], size: number, gap: Gap, scale = 1): boolean {
+  const sx = size * gap.x;
+  const sy = size * gap.y;
+  const dx = (to.x - from.x) / sx;
+  const dy = (to.y - from.y) / sy;
+  const len2 = dx * dx + dy * dy;
+  return others.every((o) => {
+    const ax = (from.x - o.x) / sx;
+    const ay = (from.y - o.y) / sy;
+    // Ближайшая к соседу точка отрезка.
+    const t = len2 > 0 ? clamp(-(ax * dx + ay * dy) / len2, 0, 1) : 0;
+    return Math.hypot(ax + dx * t, ay + dy * t) >= Math.min(pairNeed(scale, o.s), Math.hypot(ax, ay)) - 1e-9;
+  });
+}
+
+/** Самая длинная прогулка за раз, в размерах хомяка. */
+export const WALK_REACH = 3.5;
+
+/**
+ * Следующая точка прогулки: от места, где зверёк сейчас (from), в любую сторону, не дальше reach, в пределах поля.
+ * fits — подходит ли точка (свободна ли она и дорога к ней). Пробует tries случайных точек, сначала подальше,
+ * потом всё ближе; ни одна не подошла — null, зверёк остаётся на месте.
+ */
+export function walkTarget(from: Point, reach: number, f: Field, rng: Rng, fits: (to: Point) => boolean, tries = 24): Point | null {
   for (let i = 0; i < tries; i++) {
-    const t = wanderTarget(home, radius, f, rng);
-    if (isClear(t, others, size, gap, scale)) return t;
+    const angle = rng() * 2 * Math.PI;
+    const r = reach * (1 - (0.8 * i) / tries) * (0.3 + 0.7 * rng());
+    const to = { x: from.x + Math.cos(angle) * r, y: from.y + Math.sin(angle) * r };
+    if (to.x >= f.left && to.x <= f.right && to.y >= f.top && to.y <= f.bottom && fits(to)) return to;
   }
   return null;
 }
 
 /**
- * Всё для вольера сразу: размер, поля, дома (раздвинутые) и радиус прогулки.
+ * Всё для вольера сразу: размер, поля, дома (раздвинутые).
  * scale — во сколько раз зверёк крупнее хомяка (по умолчанию 1).
- * beds — места поставленных лежанок (доли 0..1 поля лежанки). Лежанки раздвигаются только между собой,
- * дома зверьков — от лежанок (лежанка — неподвижный сосед размера BED_SPOT).
+ * beds, cubes — места поставленных лежанок и кубов (доли 0..1 их полей). Они раздвигаются только между собой,
+ * дома зверьков — от них (лежанка — неподвижный сосед размера BED_SPOT, куб — CUBE_SPOT).
  */
 export function layoutAnimals(
   animals: readonly { x: number; y: number; scale?: number }[],
   box: Box,
   beds: readonly { x: number; y: number }[] = [],
+  cubes: readonly { x: number; y: number }[] = [],
 ): Layout {
-  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0) + beds.length * BED_LOAD;
+  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0) + beds.length * BED_LOAD + cubes.length * CUBE_SPOT ** 2;
   const size = animalSize(load, box);
   const field = fieldFor(box, size);
   const fields = animals.map((a) => (a.scale && a.scale !== 1 ? fieldFor(box, size * a.scale) : field));
   const bf = bedField(box, size);
-  const bedPoints = spread(
-    beds.map((b) => ({ ...placeIn(b.x, b.y, bf), s: BED_SPOT })),
+  const cf = cubeField(box, size);
+  // От лежанки куб отходит, как другая лежанка: иначе, стоя за ней, он закрыл бы вход за задним бортиком.
+  const prizes = spread(
+    [...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })),
     size,
-    bf,
+    [...beds.map(() => bf), ...cubes.map(() => cf)],
   );
+  const bedPoints = prizes.slice(0, beds.length);
+  const cubePoints = prizes.slice(beds.length);
   const homes = spread(
     [
       ...animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
       ...bedPoints.map((b) => ({ ...b, s: BED_SPOT, fixed: true })),
+      ...cubePoints.map((c) => ({ ...c, s: CUBE_SPOT, fixed: true })),
     ],
     size,
-    [...fields, ...bedPoints.map(() => bf)],
+    [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf)],
   ).slice(0, animals.length);
-  return { size, field, fields, homes, radius: wanderRadius(load, size, field), bedField: bf, beds: bedPoints };
+  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints };
 }
 
 /**
@@ -298,7 +320,7 @@ const HALF_WIDTH = 75;
  * его лап. bed — точка на подушке. Возвращает точки после from, последняя — за задним бортиком (вход).
  * Зверёк уже позади лежанки — сразу ко входу. Иначе — вбок от лежанки (по своей стороне, если там хватает
  * вольера), если он под лежанкой — сначала вдоль неё, потом вверх за бортик и ко входу.
- * Обратная дорога (из лежанки домой) — те же точки от дома, в обратном порядке.
+ * Обратная дорога (из лежанки) — те же точки от места, куда зверёк идёт, в обратном порядке.
  */
 export function bedWay(bed: Point, from: Point, size: number, scale: number, lift: number, field: Field): Point[] {
   const k = size / 200;
@@ -507,25 +529,6 @@ export function bedRoute(
   const entry = bedEntry(bed, size, lift);
   if (!isClear(entry, others, size, PASS_GAP, scale)) return null;
   return wayAround(from, entry, others, bed, size, scale, lift, field);
-}
-
-/**
- * Дорога к лежанке bedIndex от дома зверька i, когда все стоят по домам (как их расставили): в обход домов
- * соседей и других лежанок. scales[j] — во сколько раз зверёк j крупнее хомяка; null — его сейчас нет
- * в вольере, он не мешает. lift — как у bedRoute, для зверька i. Дороги нет — null.
- */
-export function homeRoute(
-  layout: Pick<Layout, 'size' | 'fields' | 'homes' | 'beds'>,
-  scales: readonly (number | null)[],
-  i: number,
-  bedIndex: number,
-  lift: number,
-): Point[] | null {
-  const others: Spot[] = [
-    ...layout.homes.flatMap((h, j) => (j === i || scales[j] == null ? [] : [{ ...h, s: scales[j] }])),
-    ...layout.beds.flatMap((b, j) => (j === bedIndex ? [] : [{ ...b, s: BED_SPOT }])),
-  ];
-  return bedRoute(layout.beds[bedIndex]!, layout.homes[i]!, others, layout.size, scales[i] ?? 1, lift, layout.fields[i]!);
 }
 
 function clamp(v: number, lo: number, hi: number): number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../logic/rng';
-import { BED } from '../art/points';
+import { BED, CUBE } from '../art/points';
 import {
   animalSize,
   BED_SPOT,
@@ -13,20 +13,24 @@ import {
   bedWay,
   bedField,
   bottomMargin,
+  CUBE_SIZE,
+  CUBE_SPOT,
+  cubeField,
   fieldFor,
-  freeWanderTarget,
   HOME_GAP,
-  homeRoute,
   isClear,
+  isWayClear,
   layoutAnimals,
   MIN_SIZE,
   placeIn,
   shareIn,
   spread,
-  wanderTarget,
+  WALK_REACH,
+  walkTarget,
   type Box,
   type Field,
   type Point,
+  type Spot,
 } from './layout';
 
 /** Вольер на планшете 1280×800: три четверти ширины. */
@@ -121,70 +125,97 @@ describe('layoutAnimals', () => {
     expect(fieldFor({ w: 1600, h: 1000 }, 170).bottom).toBe(1000 - 40);
   });
 
-  it('дома и прогулки не ниже поля', () => {
+  it('дома не ниже поля', () => {
     const box = { w: 1000, h: 681 };
-    const { fields, homes, radius } = layoutAnimals(randomPlaces(30, 7), box);
-    const rng = createRng(3);
-    homes.forEach((h, i) => {
-      expect(h.y).toBeLessThanOrEqual(box.h - 34);
-      expect(wanderTarget(h, radius, fields[i]!, rng).y).toBeLessThanOrEqual(box.h - 34);
-    });
+    for (const h of layoutAnimals(randomPlaces(30, 7), box).homes) expect(h.y).toBeLessThanOrEqual(box.h - 34);
   });
 });
 
-describe('wanderTarget', () => {
-  it('недалеко от дома и в пределах вольера', () => {
-    const rng = createRng(5);
-    const f = fieldFor(BOX, 100);
-    const homes = [
-      { x: f.left, y: f.top },
-      { x: (f.left + f.right) / 2, y: (f.top + f.bottom) / 2 },
-      { x: f.right, y: f.bottom },
-    ];
-    for (const home of homes) {
-      for (let i = 0; i < 200; i++) {
-        const t = wanderTarget(home, 60, f, rng);
-        expect(inField(t, f)).toBe(true);
-        expect(Math.hypot(t.x - home.x, t.y - home.y)).toBeLessThanOrEqual(60 + 1e-6);
-      }
-    }
+describe('isWayClear: путь напрямик', () => {
+  const size = 100;
+  const from = { x: 200, y: 500 };
+  const to = { x: 600, y: 500 };
+
+  it('сосед на пути мешает, даже если конец свободен; в стороне и позади — нет', () => {
+    expect(isClear(to, [{ x: 400, y: 510 }], size, PASS_GAP)).toBe(true);
+    expect(isWayClear(from, to, [{ x: 400, y: 510 }], size, PASS_GAP)).toBe(false);
+    expect(isWayClear(from, to, [{ x: 400, y: 560 }], size, PASS_GAP)).toBe(true);
+    expect(isWayClear(from, to, [{ x: 100, y: 500 }], size, PASS_GAP)).toBe(true);
+  });
+
+  it('крупный сосед мешает и с большего расстояния', () => {
+    expect(isWayClear(from, to, [{ x: 400, y: 545, s: 1 }], size, PASS_GAP)).toBe(true);
+    expect(isWayClear(from, to, [{ x: 400, y: 545, s: 1.5 }], size, PASS_GAP)).toBe(false);
+  });
+
+  it('от соседа, который стоит вплотную, отойти можно, а через него пройти — нет', () => {
+    const near = [{ x: 220, y: 500 }];
+    expect(isWayClear(from, { x: 50, y: 500 }, near, size, PASS_GAP)).toBe(true);
+    expect(isWayClear(from, to, near, size, PASS_GAP)).toBe(false);
   });
 });
 
-describe('freeWanderTarget', () => {
+describe('walkTarget: куда пойти гулять', () => {
   const size = 100;
   const f = fieldFor(BOX, size);
-  const home = { x: 480, y: 500 };
 
-  it('не выбирает точку рядом с соседом', () => {
-    const rng = createRng(9);
-    const others = [
-      { x: 540, y: 500 },
-      { x: 420, y: 530 },
-    ];
-    let found = 0;
+  it('не дальше reach, в пределах вольера, во все стороны', () => {
+    const rng = createRng(5);
+    const from = { x: 480, y: 450 };
+    const sides = new Set<string>();
     for (let i = 0; i < 200; i++) {
-      const t = freeWanderTarget(home, 120, f, others, size, HOME_GAP, rng);
-      if (!t) continue;
-      found++;
-      expect(isClear(t, others, size, HOME_GAP)).toBe(true);
+      const t = walkTarget(from, 200, f, rng, () => true)!;
+      expect(inField(t, f)).toBe(true);
+      expect(Math.hypot(t.x - from.x, t.y - from.y)).toBeLessThanOrEqual(200 + 1e-6);
+      sides.add(Math.abs(t.x - from.x) > Math.abs(t.y - from.y) ? (t.x > from.x ? 'вправо' : 'влево') : t.y > from.y ? 'вниз' : 'вверх');
     }
-    expect(found).toBeGreaterThan(100);
+    expect(sides.size).toBe(4);
   });
 
-  it('крупному соседу нужно больше места', () => {
-    const p = { x: 480 + size * 0.75 * 1.05, y: 500 };
-    expect(isClear(p, [{ ...home, s: 1 }], size, HOME_GAP)).toBe(true);
-    expect(isClear(p, [{ ...home, s: 1.5 }], size, HOME_GAP)).toBe(false);
-    expect(isClear(p, [{ ...home, s: 1 }], size, HOME_GAP, 1.5)).toBe(false);
+  it('из угла вольера тоже есть куда пойти', () => {
+    const rng = createRng(6);
+    for (let i = 0; i < 100; i++) expect(walkTarget({ x: f.left, y: f.bottom }, 200, f, rng, () => true)).not.toBeNull();
   });
 
-  it('если вокруг всё занято — остаётся на месте (null)', () => {
-    const ring = Array.from({ length: 24 }, (_, i) => ({
-      x: home.x + Math.cos((i / 24) * 2 * Math.PI) * 40,
-      y: home.y + Math.sin((i / 24) * 2 * Math.PI) * 20,
-    }));
-    expect(freeWanderTarget(home, 60, f, [...ring, home], size, HOME_GAP, createRng(1))).toBeNull();
+  it('ни одна точка не подошла — остаётся на месте (null)', () => {
+    expect(walkTarget({ x: 480, y: 450 }, 200, f, createRng(1), () => false)).toBeNull();
+  });
+
+  // Как в Enclosure: по очереди каждый выбирает прогулку, место и дорога к нему свободны от соседей и лежанок.
+  it.each([
+    [10, 0],
+    [26, 1],
+    [60, 3],
+  ])('%i зверьков и %i лежанок: расходятся от дома по вольеру и не налезают друг на друга', (n, bedCount) => {
+    const rng = createRng(n);
+    const box: Box = { w: 1000, h: 681 };
+    const bedPlaces = [{ x: 0.5, y: 0.5 }, { x: 0.1, y: 0.9 }, { x: 0.9, y: 0.1 }].slice(0, bedCount);
+    const { size: s, field, homes, beds } = layoutAnimals(randomPlaces(n, n), box, bedPlaces);
+    const prizes: Spot[] = beds.map((b) => ({ ...b, s: BED_SPOT }));
+    const at: Point[] = homes.map((h) => ({ ...h }));
+    const far = homes.map(() => 0);
+    for (let round = 0; round < 100; round++) {
+      at.forEach((from, i) => {
+        const others = [...at.filter((_, j) => j !== i), ...prizes];
+        const t = walkTarget(
+          from,
+          s * WALK_REACH,
+          field,
+          rng,
+          (to) =>
+            isClear(to, others, s, HOME_GAP) && isWayClear(from, to, others, s, PASS_GAP) && isWayClear(from, to, prizes, s, HOME_GAP),
+        );
+        if (!t) return;
+        at[i] = t;
+        far[i] = Math.max(far[i]!, Math.hypot(t.x - homes[i]!.x, t.y - homes[i]!.y));
+      });
+    }
+    at.forEach((p, i) => {
+      expect(inField(p, field)).toBe(true);
+      expect(isClear(p, [...at.filter((_, j) => j !== i), ...prizes], s * 0.99, HOME_GAP)).toBe(true);
+    });
+    // Раньше дальше 0.8 размера от дома не уходил никто.
+    expect(far.filter((d) => d > 2 * s).length).toBeGreaterThan(n * 0.9);
   });
 });
 
@@ -259,17 +290,6 @@ describe('лежанки в вольере', () => {
   it('лежанка занимает место: зверьки мельче', () => {
     const places = randomPlaces(20, 5);
     expect(layoutAnimals(places, TABLET, BEDS).size).toBeLessThan(layoutAnimals(places, TABLET).size);
-  });
-
-  it('прогулка не выбирает точку на лежанке', () => {
-    const size = 100;
-    const f = fieldFor(TABLET, size);
-    const bed = { x: 500, y: 400, s: BED_SPOT };
-    const rng = createRng(9);
-    for (let i = 0; i < 200; i++) {
-      const t = freeWanderTarget({ x: 480, y: 420 }, 120, f, [bed], size, HOME_GAP, rng);
-      if (t) expect(isClear(t, [bed], size, HOME_GAP)).toBe(true);
-    }
   });
 
   it('неподвижная точка не двигается, другие отходят от неё на всё расстояние', () => {
@@ -412,31 +432,33 @@ describe('wayAround и bedRoute: дорога в обход соседей', () 
   });
 });
 
-describe('homeRoute: дорога к лежанке, когда все стоят по домам', () => {
-  const SIZE = 100;
-  const LIFT = 5;
-  const FIELD: Field = { left: 50, right: 950, top: 120, bottom: 640 };
-  const BED_AT: Point = { x: 500, y: 250 };
-  const HAMSTER: Point = { x: 500, y: 560 };
-  /** Ряд соседей поперёк вольера между хомяком и лежанкой. */
-  const ROW = Array.from({ length: 23 }, (_, i) => ({ x: 50 + i * 41, y: 430 }));
-  const at = (homes: Point[], beds: Point[] = [BED_AT]) => ({ size: SIZE, fields: homes.map(() => FIELD), homes, beds });
-
-  it('соседи по домам заперли хомяка — дороги нет; кого нет в вольере, тот не мешает', () => {
-    const homes = [HAMSTER, ...ROW];
-    expect(homeRoute(at(homes), homes.map(() => 1), 0, 0, LIFT)).toBeNull();
-    expect(homeRoute(at(homes), [1, ...ROW.map(() => null)], 0, 0, LIFT)).not.toBeNull();
+describe('волшебный куб в вольере', () => {
+  it('в любом месте поля рисунок не выходит за края по бокам, основание — в поле зверьков', () => {
+    for (const size of [70, 110, 200]) {
+      const f = cubeField(BOX, size);
+      const k = (size / 200) * CUBE_SIZE;
+      expect(f.left + CUBE.left * k).toBeGreaterThanOrEqual(0);
+      expect(f.right + CUBE.right * k).toBeLessThanOrEqual(BOX.w);
+      expect(f).toMatchObject({ top: fieldFor(BOX, size).top, bottom: fieldFor(BOX, size).bottom });
+    }
   });
 
-  it('соседи в стороне — дорога есть, кончается у входа в лежанку', () => {
-    const homes = [HAMSTER, { x: 150, y: 400 }, { x: 850, y: 400 }];
-    expect(homeRoute(at(homes), [1, 1.5, 1.5], 0, 0, LIFT)?.at(-1)).toEqual(bedEntry(BED_AT, SIZE, LIFT));
+  it('зверьки раздвигаются от куба, куб — от лежанки, даже если поставлены в одну точку', () => {
+    for (const n of [0, 10, 30]) {
+      const l = layoutAnimals(randomPlaces(n, 5), BOX, [{ x: 0.5, y: 0.5 }], [{ x: 0.5, y: 0.5 }]);
+      const cube = l.cubes[0]!;
+      expect(inField(cube, l.cubeField)).toBe(true);
+      const bed = l.beds[0]!;
+      expect(Math.hypot(cube.x - bed.x, cube.y - bed.y)).toBeGreaterThan(l.size);
+      // Вход в лежанку, за задним бортиком, куб не занимает.
+      expect(isClear(bedEntry(bed, l.size, 0), [{ ...cube, s: CUBE_SPOT }], l.size, PASS_GAP)).toBe(true);
+      for (const h of l.homes) expect(Math.hypot(h.x - cube.x, h.y - cube.y)).toBeGreaterThan(l.size * 0.5);
+    }
   });
 
-  it('другая лежанка стоит на дороге — она тоже мешает, своя — нет', () => {
-    const homes = [HAMSTER];
-    const entry = bedEntry(BED_AT, SIZE, LIFT);
-    expect(homeRoute(at(homes, [BED_AT, entry]), [1], 0, 0, LIFT)).toBeNull();
-    expect(homeRoute(at(homes, [BED_AT, { x: 900, y: 600 }]), [1], 0, 0, LIFT)).not.toBeNull();
+  it('без куба раскладка прежняя; с кубом зверьки не крупнее', () => {
+    const places = randomPlaces(40, 3);
+    expect(layoutAnimals(places, BOX, [], [])).toEqual(layoutAnimals(places, BOX));
+    expect(layoutAnimals(places, BOX, [], [{ x: 0.1, y: 0.1 }]).size).toBeLessThanOrEqual(layoutAnimals(places, BOX).size);
   });
 });

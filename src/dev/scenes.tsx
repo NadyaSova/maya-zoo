@@ -1,6 +1,6 @@
 // Демо сцен с Майей: выбор зверька, три кнопки сцен, позы Майи, раскадровка.
 // Только для разработки: npm run dev → http://localhost:5180/scenes.html. В сборку не попадает (сборка берёт index.html).
-// Адрес с ?play=adopt (medicine, heal, bed) сразу запускает сцену; &species=cat — вид, &coloring=gray-triangle — раскраска,
+// Адрес с ?play=adopt (medicine, heal, bed, cube) сразу запускает сцену; &species=cat — вид, &coloring=gray-triangle — раскраска,
 // &slow=4 — замедление.
 
 import { render } from 'preact';
@@ -20,10 +20,11 @@ const SCENE_TITLE: Record<SceneType, string> = {
   medicine: 'Лекарство',
   heal: 'Лечение',
   bed: 'Лежанка',
+  cube: 'Волшебный куб',
 };
 
 /** Сцены без зверька. */
-const NO_ANIMAL: readonly SceneType[] = ['medicine', 'bed'];
+const NO_ANIMAL: readonly SceneType[] = ['medicine', 'bed', 'cube'];
 
 const POSE_TITLE: Record<MayaPose, string> = {
   stand: 'stand — стоит',

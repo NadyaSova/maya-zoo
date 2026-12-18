@@ -191,11 +191,66 @@ body {
   cursor: pointer;
 }
 
-/* Лежанка ждёт, куда её поставят: мягко пульсирует в сиянии посреди вольера */
+/* Волшебный куб (Enclosure.tsx, ZooCube): нажимается всегда, кроме режима лечения */
+.zoo-cube {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.zoo-cube-selectable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.zoo-cube svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zoo-cube-part {
+  transform-origin: 50% 95%;
+}
+
+/* Куб закрывает собой середину сияния — оно шире, чем у зверьков */
+.zoo-cube > .zoo-halo {
+  left: -45%;
+  right: -45%;
+  top: -45%;
+  bottom: -45%;
+}
+
+/* Включён: сияние пульсирует, пока Майя превращает зверьков */
+.zoo-cube-lit > .zoo-halo {
+  animation: heal-halo 0.7s ease-in-out infinite alternate;
+}
+
+/* Квадратики разлетаются от превращённого зверька (Enclosure.tsx, Puff) */
+.zoo-puff {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.zoo-puff > span {
+  position: absolute;
+  translate: -50% -50%;
+}
+
+/* Приз ждёт, куда его поставят: мягко пульсирует в сиянии посреди вольера */
+.zoo-cube-waiting > .zoo-cube-part,
 .zoo-bed-waiting > .zoo-bed-part {
   animation: bed-wait 1.2s ease-in-out infinite alternate;
 }
 
+.zoo-cube-waiting > .zoo-halo,
 .zoo-bed-waiting > .zoo-halo {
   animation: heal-halo 1.2s ease-in-out infinite alternate;
 }
@@ -550,7 +605,8 @@ body {
 }
 
 .heal-mode .zoo-animal:not(.zoo-sick),
-.heal-mode .zoo-bed {
+.heal-mode .zoo-bed,
+.heal-mode .zoo-cube {
   opacity: 0.45;
 }
 

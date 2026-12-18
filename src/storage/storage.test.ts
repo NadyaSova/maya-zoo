@@ -19,8 +19,8 @@ function filledState(): ZooState {
     ...createInitialState(NOW),
     lastProcessedDay: '2026-12-03',
     animals: [
-      { id: 'a1', species: 'hamster', coloring: 'ginger', createdAt: NOW, sick: false, sickSince: null, x: 0.2, y: 0.5 },
-      { id: 'a2', species: 'hamster', coloring: 'gray-triangle', createdAt: NOW + 1, sick: true, sickSince: '2026-12-02', x: 1, y: 0 },
+      { id: 'a1', species: 'hamster', coloring: 'ginger', createdAt: NOW, sick: false, sickSince: null, x: 0.2, y: 0.5, blocky: false },
+      { id: 'a2', species: 'hamster', coloring: 'gray-triangle', createdAt: NOW + 1, sick: true, sickSince: '2026-12-02', x: 1, y: 0, blocky: true },
     ],
     medicines: 1,
     completions: [
@@ -46,8 +46,17 @@ function filledState(): ZooState {
     prizes: [
       { id: 'p1', kind: 'bed', look: 'royal', completionId: 'c1', createdAt: NOW, x: 0.3, y: 0.7 },
       { id: 'p2', kind: 'bed', look: 'strawberry', completionId: null, createdAt: NOW + 1, x: null, y: null },
+      { id: 'p3', kind: 'cube', look: null, completionId: 'c2', createdAt: NOW + 2, x: 0.5, y: 0.1 },
     ],
   };
+}
+
+/** То же состояние до волшебного куба (форматы 1–6): куба нет, все зверьки обычные. plain — оно же в нынешнем формате. */
+function beforeCube() {
+  const filled = filledState();
+  const prizes = filled.prizes.filter((p) => p.kind === 'bed');
+  const plain: ZooState = { ...filled, prizes, animals: filled.animals.map((a) => ({ ...a, blocky: false })) };
+  return { plain, old: { ...plain, animals: filled.animals.map(({ blocky: _, ...a }) => a) } };
 }
 
 describe('начальное состояние', () => {
@@ -146,6 +155,7 @@ describe('проверка состояния', () => {
     expect(withAnimal({ id: '' })).toThrow(StateError);
     expect(withAnimal({ x: 1.5 })).toThrow(StateError);
     expect(withAnimal({ y: Number.NaN })).toThrow(StateError);
+    expect(withAnimal({ blocky: undefined })).toThrow(StateError);
     // Больной без дня болезни и здоровый с днём болезни — противоречие.
     expect(withAnimal({ sick: true, sickSince: null })).toThrow(StateError);
     expect(withAnimal({ sick: false, sickSince: '2026-12-01' })).toThrow(StateError);
@@ -184,29 +194,34 @@ describe('проверка состояния', () => {
   });
 
   it('формат 1 (до отмены наград) переводится в 4: история отмен пустая, режима прогулки нет, подарок есть', () => {
-    const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v1 } = { ...filledState(), version: 1 };
-    expect(migrate(v1)).toEqual({ ...filledState(), undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
+    const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v1 } = { ...beforeCube().old, version: 1 };
+    expect(migrate(v1)).toEqual({ ...beforeCube().plain, undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 2 (до режима прогулки) переводится в 4: режима нет, следующий зверёк его включит', () => {
-    const { walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v2 } = { ...filledState(), version: 2 };
-    expect(migrate(v2)).toEqual({ ...filledState(), walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
+    const { walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v2 } = { ...beforeCube().old, version: 2 };
+    expect(migrate(v2)).toEqual({ ...beforeCube().plain, walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 3 (до возврата отменённого зверька) переводится в 4: следующий зверёк случайный', () => {
-    const { nextAnimal: _n, prizes: _p, ...v3 } = { ...filledState(), version: 3 };
-    expect(migrate(v3)).toEqual({ ...filledState(), nextAnimal: null, prizes: [] });
+    const { nextAnimal: _n, prizes: _p, ...v3 } = { ...beforeCube().old, version: 3 };
+    expect(migrate(v3)).toEqual({ ...beforeCube().plain, nextAnimal: null, prizes: [] });
   });
 
   it('формат 4 (до призов) переводится в 5: призов нет', () => {
-    const { prizes: _p, ...v4 } = { ...filledState(), version: 4 };
-    expect(migrate(v4)).toEqual({ ...filledState(), prizes: [] });
+    const { prizes: _p, ...v4 } = { ...beforeCube().old, version: 4 };
+    expect(migrate(v4)).toEqual({ ...beforeCube().plain, prizes: [] });
   });
 
   it('формат 5 (до клубничной лежанки) переводится в 6: все лежанки королевские', () => {
-    const filled = filledState();
-    const v5 = { ...filled, version: 5, prizes: filled.prizes.map(({ look: _l, ...p }) => p) };
-    expect(migrate(v5)).toEqual({ ...filled, prizes: filled.prizes.map((p) => ({ ...p, look: 'royal' })) });
+    const { plain, old } = beforeCube();
+    const v5 = { ...old, version: 5, prizes: old.prizes.map(({ look: _l, ...p }) => p) };
+    expect(migrate(v5)).toEqual({ ...plain, prizes: plain.prizes.map((p) => ({ ...p, look: 'royal' })) });
+  });
+
+  it('формат 6 (до волшебного куба) переводится в 7: все зверьки обычные, лежанки те же', () => {
+    const { plain, old } = beforeCube();
+    expect(migrate({ ...old, version: 6 })).toEqual(plain);
   });
 
   it('приз с неверными полями отклоняется', () => {
@@ -217,6 +232,8 @@ describe('проверка состояния', () => {
     expect(withPrize({ kind: 'sofa' })).toThrow(StateError);
     expect(withPrize({ look: 'golden' })).toThrow(StateError);
     expect(withPrize({ look: undefined })).toThrow(StateError);
+    expect(withPrize({ look: null })).toThrow(StateError);
+    expect(withPrize({ kind: 'cube' })).toThrow(StateError);
     expect(withPrize({ completionId: 5 })).toThrow(StateError);
     expect(withPrize({ createdAt: 'вчера' })).toThrow(StateError);
     expect(withPrize({ x: 1.5 })).toThrow(StateError);

@@ -1,8 +1,8 @@
-// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки, призы. SPEC.md, разделы «Задания»,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки, призы, волшебный куб. SPEC.md, разделы «Задания»,
 // «Пропуски и болезнь», «Награда и лечение», «Режим прогулки» и «Призы за каждые 25 зверьков». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
-import { BED_LOOKS, PRIZE_EVERY, PRIZES, type BedLook } from '../config/prizes';
+import { BED_LOOKS, CUBE_PRIZE_NUMBER, PRIZE_EVERY, type BedLook, type PrizeKind } from '../config/prizes';
 import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
@@ -132,7 +132,7 @@ export function completeTask(
 
   const gift = s.walkBonus && completion.day >= WALK_BONUS_FROM;
   const walkStarts = reward.kind === 'animal' && (gift || animals.length % WALK_MODE_EVERY === 0);
-  const prize = reward.kind === 'animal' && prizeOwed(s.prizes, animals.length) ? newPrize(s, completion.id, now, rng) : null;
+  const prize = reward.kind === 'animal' && prizeOwed(s.prizes, animals.length) ? newPrize(s, nextPrizeKind(s.prizes), completion.id, now, rng) : null;
 
   return {
     state: {
@@ -157,19 +157,27 @@ export function completeTask(
  * у Майи было 25 зверьков до появления призов — приз принёс 26-й, а дальше снова 50-й, 75-й…
  */
 export function prizeOwed(prizes: readonly Prize[], animalCount: number): boolean {
-  const earned = prizes.filter((p) => p.completionId !== null).length;
-  return earned < Math.floor(animalCount / PRIZE_EVERY);
+  return earnedPrizes(prizes) < Math.floor(animalCount / PRIZE_EVERY);
+}
+
+/** Сколько призов получено за зверьков: отладочные (completionId null) не считаются. */
+function earnedPrizes(prizes: readonly Prize[]): number {
+  return prizes.filter((p) => p.completionId !== null).length;
+}
+
+/** Каким будет следующий приз за зверьков: третий (75-й зверёк) — волшебный куб, остальные — лежанки. */
+export function nextPrizeKind(prizes: readonly Prize[]): PrizeKind {
+  return earnedPrizes(prizes) + 1 === CUBE_PRIZE_NUMBER ? 'cube' : 'bed';
 }
 
 /**
- * Новый приз, ещё не поставленный: вид — равновероятно из каталога призов (src/config/prizes.ts),
- * вид лежанки — newBedLook. completionId — за какое выполнение (null — в отладке).
+ * Новый приз, ещё не поставленный. Вид лежанки — newBedLook.
+ * completionId — за какое выполнение (null — в отладке).
  */
-export function newPrize(state: ZooState, completionId: string | null, now: number, rng: Rng): Prize {
-  const kind = pickFrom(PRIZES, rng).id;
+export function newPrize(state: ZooState, kind: PrizeKind, completionId: string | null, now: number, rng: Rng): Prize {
   const id = newId('p', now, rng, new Set(state.prizes.map((p) => p.id)));
-  const look = newBedLook(state.prizes, rng);
-  return { id, kind, look, completionId, createdAt: now, x: null, y: null };
+  const base = { id, completionId, createdAt: now, x: null, y: null };
+  return kind === 'cube' ? { ...base, kind, look: null } : { ...base, kind, look: newBedLook(state.prizes, rng) };
 }
 
 /**
@@ -186,7 +194,7 @@ export function newBedLook(prizes: readonly Prize[], rng: Rng): BedLook {
 }
 
 /**
- * Ставит или переставляет приз: x, y — доли 0..1 поля лежанки в вольере (вне 0..1 — прижимаются к краю).
+ * Ставит или переставляет приз: x, y — доли 0..1 поля этого приза в вольере (вне 0..1 — прижимаются к краю).
  * Режим прогулки не проверяется: это дело интерфейса. В историю не записывается.
  */
 export function placePrize(state: ZooState, prizeId: string, x: number, y: number): ZooState {
@@ -228,6 +236,15 @@ export function moveAnimal(state: ZooState, animalId: string, x: number, y: numb
   const animals = [...state.animals];
   animals[index] = { ...animal, x: unit(x), y: unit(y) };
   return { ...state, animals };
+}
+
+/**
+ * Волшебный куб превращает зверька: обычный становится кубическим, кубический — обычным. Больного тоже можно.
+ * Включён ли куб, не проверяется: это дело интерфейса. В историю не записывается.
+ */
+export function toggleBlocky(state: ZooState, animalId: string): ZooState {
+  if (!state.animals.some((a) => a.id === animalId)) throw new RuleError('no-animal', `Нет зверька ${animalId}`);
+  return { ...state, animals: state.animals.map((a) => (a.id === animalId ? { ...a, blocky: !a.blocky } : a)) };
 }
 
 /**
@@ -359,6 +376,7 @@ function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesI
     sickSince: null,
     x: rng(),
     y: rng(),
+    blocky: false,
   };
 }
 

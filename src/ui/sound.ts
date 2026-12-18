@@ -96,6 +96,30 @@ const BED_NOTES: readonly Note[] = [
   [880.0, 0.58, 0.5],
 ];
 
+/** Волшебный куб: таинственная лесенка через тон, последняя нота долгая. */
+const CUBE_NOTES: readonly Note[] = [
+  [392.0, 0, 0.12],
+  [493.88, 0.1, 0.12],
+  [622.25, 0.2, 0.12],
+  [783.99, 0.3, 0.12],
+  [987.77, 0.4, 0.5],
+];
+
+/** Превращение: короткое «бульк» вверх. */
+const PUFF_NOTES: readonly Note[] = [
+  [330, 0, 0.07],
+  [494, 0.06, 0.07],
+  [740, 0.12, 0.16],
+];
+
+export function playCubeSound(): void {
+  playNotes(CUBE_NOTES, 'triangle', 0.35);
+}
+
+export function playPuffSound(): void {
+  playNotes(PUFF_NOTES, 'square', 0.08);
+}
+
 export function playBedSound(): void {
   playNotes(BED_NOTES, 'sine', 0.4);
 }

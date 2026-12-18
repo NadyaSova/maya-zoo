@@ -17,11 +17,13 @@ import {
   MAX_SPECIES_GAP,
   moveAnimal,
   newBedLook,
+  nextPrizeKind,
   placePrize,
   prizeOwed,
   processMissedDays,
   rollColoring,
   RuleError,
+  toggleBlocky,
   undoableCompletion,
   undoLastReward,
   waitingPrize,
@@ -35,7 +37,7 @@ const FIRST = at(2026, 12, 1, 10);
 const rng = (seed = 1) => createRng(seed);
 
 function animal(i: number, patch: Partial<Animal> = {}): Animal {
-  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, ...patch };
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, blocky: false, ...patch };
 }
 
 /** Зоопарк, открытый впервые 01.12.2026: healthy здоровых и sick больных зверьков. */
@@ -885,16 +887,68 @@ describe('призы за каждые 25 зверьков', () => {
       expect(newBedLook([bed('strawberry', null)], rng(seed))).toBe('royal');
       expect(newBedLook([bed('royal'), bed('strawberry'), bed('royal')], rng(seed))).toBe('strawberry');
     }
-    // Призы подряд: после каждого разница между видами не больше 1.
+    // Призы подряд: после каждого разница между видами лежанок не больше 1. Третий приз — куб, он не считается.
     let s = zoo(24);
     for (let i = 0; i < 8; i++) {
       const r = homework({ ...s, completions: [], animals: [...s.animals, ...Array.from({ length: 24 }, (_, j) => animal(1000 + i * 24 + j))] }, now + 1000 * i, i + 1);
       expect(r.prize).not.toBeNull();
       s = r.state;
-      const royal = s.prizes.filter((p) => p.look === 'royal').length;
-      expect(Math.abs(2 * royal - s.prizes.length)).toBeLessThanOrEqual(1);
+      const count = (look: BedLook) => s.prizes.filter((p) => p.look === look).length;
+      expect(Math.abs(count('royal') - count('strawberry'))).toBeLessThanOrEqual(1);
     }
-    expect(s.prizes).toHaveLength(8);
+    expect(s.prizes.map((p) => p.kind)).toEqual(['bed', 'bed', 'cube', 'bed', 'bed', 'bed', 'bed', 'bed']);
     expect(migrate(s)).toEqual(s);
+  });
+});
+
+describe('волшебный куб', () => {
+  const now = at(2026, 12, 2, 18);
+  const homework = (s: ZooState, t = now, seed = 1) => completeTask(s, 'homework', t, rng(seed));
+  const bed = (id: string, completionId: string | null): Prize => ({ id, kind: 'bed', look: 'royal', completionId, createdAt: FIRST, x: 0.5, y: 0.5 });
+  const twoBeds = [bed('p1', 'c1'), bed('p2', 'c2')];
+
+  it('третий приз (75-й зверёк) — куб, при любом rng; 50-й и 100-й — лежанки', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = homework({ ...zoo(74), prizes: twoBeds }, now, seed);
+      expect(r.prize).toMatchObject({ kind: 'cube', look: null, x: null, y: null, completionId: r.state.completions[0]!.id });
+      expect(migrate(r.state)).toEqual(r.state);
+      expect(homework({ ...zoo(49), prizes: [twoBeds[0]!] }, now, seed).prize?.kind).toBe('bed');
+      expect(homework({ ...zoo(99), prizes: r.state.prizes }, now, seed).prize?.kind).toBe('bed');
+    }
+  });
+
+  it('на 73-м и 74-м куба ещё нет; отладочные призы очередь не сдвигают', () => {
+    expect(homework({ ...zoo(72), prizes: twoBeds }).prize).toBeNull();
+    expect(homework({ ...zoo(73), prizes: twoBeds }).prize).toBeNull();
+    const debug: Prize = { id: 'p-debug', kind: 'cube', look: null, completionId: null, createdAt: FIRST, x: null, y: null };
+    expect(nextPrizeKind([debug])).toBe('bed');
+    expect(nextPrizeKind([bed('p0', null), twoBeds[0]!])).toBe('bed');
+    expect(nextPrizeKind([debug, ...twoBeds])).toBe('cube');
+  });
+
+  it('отмена 75-го зверька убирает куб, следующий зверёк снова его приносит; превращённые остаются', () => {
+    const r = homework({ ...zoo(74), prizes: twoBeds });
+    const used = toggleBlocky(placePrize(r.state, r.prize!.id, 0.3, 0.6), 'a3');
+    const undone = undoLastReward(used, now + 1000);
+    expect(undone.prizes).toEqual(twoBeds);
+    expect(undone.animals.find((a) => a.id === 'a3')?.blocky).toBe(true);
+    expect(homework(undone, now + 2000, 3).prize?.kind).toBe('cube');
+  });
+
+  it('превращает только того, на кого нажали, и обратно; больного тоже', () => {
+    const before = frozen(zoo(2, { sick: 1 }));
+    const once = toggleBlocky(before, 'a1');
+    expect(once.animals.map((a) => a.blocky)).toEqual([false, true, false]);
+    expect(once.animals[0]).toBe(before.animals[0]);
+    expect(migrate(once)).toEqual(once);
+    expect(toggleBlocky(once, 'a1')).toEqual(before);
+    expect(toggleBlocky(before, 'a100').animals[2]).toMatchObject({ blocky: true, sick: true, sickSince: '2026-12-01' });
+    expect(errorCode(() => toggleBlocky(before, 'нет'))).toBe('no-animal');
+  });
+
+  it('вылеченный кубический остаётся кубическим; новый зверёк — обычный', () => {
+    const s = toggleBlocky(zoo(1, { sick: 1, medicines: 1 }), 'a100');
+    expect(healAnimal(s, 'a100', now).animals[1]).toMatchObject({ sick: false, blocky: true });
+    expect(homework(zoo(3)).state.animals.at(-1)).toMatchObject({ blocky: false });
   });
 });

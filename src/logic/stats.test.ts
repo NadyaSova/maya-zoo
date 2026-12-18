@@ -12,7 +12,7 @@ const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m -
 const FIRST = at(2026, 12, 1, 10);
 
 function animal(i: number, sick = false): Animal {
-  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick, sickSince: sick ? '2026-12-01' : null, x: 0.5, y: 0.5 };
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick, sickSince: sick ? '2026-12-01' : null, x: 0.5, y: 0.5, blocky: false };
 }
 
 function done(taskId: TaskId, day: string, n = 0): Completion {

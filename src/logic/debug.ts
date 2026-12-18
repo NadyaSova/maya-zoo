@@ -1,4 +1,4 @@
-// Отладка: тестовые зверьки, болезнь без пропусков, лекарства, режим прогулки и лежанка без награды. Не правила игры — история (completions,
+// Отладка: тестовые зверьки, болезнь без пропусков, лекарства, режим прогулки, лежанка и куб без награды. Не правила игры — история (completions,
 // sicknessEvents) не меняется, чтобы статистика не показывала выдуманных выполнений и пропусков.
 // Используется из консоли (window.mayaZoo) и из отладочной панели (src/ui/DebugPanel.tsx).
 
@@ -29,6 +29,7 @@ export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng
       sickSince: null,
       x: rng(),
       y: rng(),
+      blocky: false,
     });
   }
   return { ...state, animals: [...state.animals, ...added] };
@@ -59,7 +60,7 @@ export function addMedicine(state: ZooState, n: number): ZooState {
 
 /** Приз без награды (completionId null): не поставлен, ждёт посреди вольера, как настоящий. */
 export function addPrize(state: ZooState, kind: PrizeKind, now: number, rng: Rng): { state: ZooState; prize: Prize } {
-  const prize = { ...newPrize(state, null, now, rng), kind };
+  const prize = newPrize(state, kind, null, now, rng);
   return { state: { ...state, prizes: [...state.prizes, prize] }, prize };
 }
 

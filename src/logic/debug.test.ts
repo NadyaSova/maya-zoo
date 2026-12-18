@@ -66,6 +66,9 @@ describe('addPrize', () => {
     const second = addPrize(state, 'bed', NOW, createRng(1));
     expect(second.state.prizes).toHaveLength(2);
     expect(second.prize.id).not.toBe(prize.id);
+    const cube = addPrize(state, 'cube', NOW, createRng(1));
+    expect(cube.prize).toMatchObject({ kind: 'cube', look: null, completionId: null, x: null });
+    expect(migrate(cube.state)).toEqual(cube.state);
     expect(migrate(second.state)).toEqual(second.state);
   });
 });

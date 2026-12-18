@@ -4,8 +4,8 @@
 //
 // Награда и лечение сохраняются ДО сцены: закрыть приложение посреди анимации — ничего не потерять.
 // Сцена только показывает уже случившееся. Пока идёт «Новый друг», новый зверёк в вольере скрыт;
-// пока идёт «Лекарство», аптечка показывает на одно лекарство меньше; пока идёт «Лежанка», новая лежанка
-// не ждёт посреди вольера. Приз за 25-го зверька — сцена «Лежанка» сразу после «Новый друг».
+// пока идёт «Лекарство», аптечка показывает на одно лекарство меньше; пока идёт сцена приза, новый приз
+// не ждёт посреди вольера. Приз за 25-го зверька — сцена приза сразу после «Новый друг».
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BedLook } from './config/prizes';
@@ -18,6 +18,7 @@ import {
   placePrize,
   RuleError,
   timerEndsAt,
+  toggleBlocky,
   undoableCompletion,
   undoLastReward,
   walkModeOn,
@@ -37,7 +38,7 @@ import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
 import { SettingsGear } from './ui/SettingsGear';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { playAdoptSound, playBedSound, playFinishMelody, playHealSound, playMedicineSound, unlockAudio } from './ui/sound';
+import { playAdoptSound, playBedSound, playCubeSound, playFinishMelody, playHealSound, playMedicineSound, playPuffSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { UndoButton } from './ui/UndoButton';
@@ -54,13 +55,13 @@ const CHECK_EVERY_MS = 60_000;
 const AFTER_SCENE_MS = 450;
 
 /**
- * Сцена в очереди. hideId — новый зверёк (adopt) или приз (bed): он скрыт в вольере, пока сцена не кончится.
+ * Сцена в очереди. hideId — новый зверёк (adopt) или приз (bed, cube): он скрыт в вольере, пока сцена не кончится.
  */
 interface QueuedScene {
   key: number;
   type: SceneType;
   animal: SceneAnimal | null;
-  /** Вид лежанки в сцене приза. */
+  /** Вид лежанки в сцене «Лежанка». */
   bedLook: BedLook;
   hideId: string | null;
 }
@@ -70,6 +71,7 @@ const SCENE_SOUND: Record<SceneType, () => void> = {
   medicine: playMedicineSound,
   heal: playHealSound,
   bed: playBedSound,
+  cube: playCubeSound,
 };
 
 type Load =
@@ -122,6 +124,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   const sceneKey = useRef(0);
   const sceneClosedAt = useRef(0);
   const [healMode, setHealMode] = useState(false);
+  /** Включённый волшебный куб (id приза): нажатие на зверька превращает его. Вместе с режимом лечения не бывает. */
+  const [cubeId, setCubeId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /**
    * Приложение на экране. Пока оно свёрнуто, сцена не идёт: таймер мог закончиться в фоне,
@@ -159,11 +163,12 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     const item: QueuedScene = {
       key: ++sceneKey.current,
       type,
-      animal: animal ? { species: animal.species, coloring: animal.coloring } : null,
+      animal: animal ? { species: animal.species, coloring: animal.coloring, blocky: animal.blocky } : null,
       bedLook,
       hideId,
     };
     setHealMode(false);
+    setCubeId(null);
     setScenes((q) => [...q, item]);
   }
 
@@ -190,7 +195,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   /** Новый приз: сцена, потом он ждёт посреди вольера, куда его поставят. */
   function showPrize(prize: Prize) {
-    playScene('bed', null, prize.id, prize.look);
+    if (prize.kind === 'cube') playScene('cube', null, prize.id);
+    else playScene('bed', null, prize.id, prize.look);
   }
 
   /**
@@ -254,8 +260,29 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     setHealMode((on) => !on);
   }
 
+  /** Волшебный куб включили (id) или выключили (null). */
+  function onCube(id: string | null) {
+    if (justClosed()) return;
+    unlockAudio();
+    setCubeId(id);
+  }
+
+  /** Куб включён: зверёк становится кубическим или снова обычным. Куб остаётся включённым. */
+  function onTransform(animal: Animal) {
+    if (justClosed()) return;
+    try {
+      void commit(toggleBlocky(stateRef.current, animal.id));
+      playPuffSound();
+    } catch (e) {
+      // Зверька уже нет (например, отменили награду); сюда попадаем только при гонке.
+      if (e instanceof RuleError) console.warn(e.message);
+      else throw e;
+    }
+  }
+
   /** Нажатие на зверька. В режиме лечения больной лечится, нажатие на здорового — выход из режима. */
   function onAnimalTap(animal: Animal) {
+    if (cubeId) return onTransform(animal);
     if (!healMode || justClosed()) return;
     const s = stateRef.current;
     // Зверёк из вольера мог устареть: берём его из текущего состояния.
@@ -288,14 +315,14 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   }
 
   /**
-   * Лежанку ставят (ждала посреди вольера) или переставляют в режиме прогулки. Enclosure не зовёт сюда
+   * Приз ставят (ждал посреди вольера) или переставляют в режиме прогулки. Enclosure не зовёт сюда
    * в режиме лечения.
    */
   function onPlacePrize(prize: Prize, x: number, y: number) {
     if (justClosed()) return;
     const s = stateRef.current;
     const current = s.prizes.find((p) => p.id === prize.id);
-    // Поставленную переставляют только в режиме прогулки.
+    // Поставленный переставляют только в режиме прогулки.
     if (!current || (current.x !== null && !walkModeOn(s, clock.now()))) return;
     void commit(placePrize(s, prize.id, x, y));
   }
@@ -348,10 +375,14 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     checkDays();
   }
 
-  /** В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. */
+  /**
+   * В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. Волшебный куб выключает
+   * нажатие вне вольера; что значит нажатие в вольере, решает Enclosure.
+   */
   function onScreenPointerDown(e: PointerEvent) {
-    if (!healMode) return;
     const target = e.target as Element | null;
+    if (cubeId && !target?.closest('.enclosure')) setCubeId(null);
+    if (!healMode) return;
     if (target?.closest('.zoo-animal, .medkit-btn')) return;
     setHealMode(false);
   }
@@ -410,6 +441,11 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     if (healMode && (sickCount === 0 || state.medicines === 0)) setHealMode(false);
   }, [healMode, sickCount, state.medicines]);
 
+  // Включённого куба больше нет (отменили награду, зоопарк заменили) — выключить.
+  useEffect(() => {
+    if (cubeId && !state.prizes.some((p) => p.id === cubeId)) setCubeId(null);
+  }, [cubeId, state.prizes]);
+
   return (
     <main class={healMode ? 'screen healing' : 'screen'} onPointerDown={onScreenPointerDown}>
       <Enclosure
@@ -421,6 +457,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         onMove={onMove}
         prizes={state.prizes}
         onPlacePrize={onPlacePrize}
+        cubeId={cubeId}
+        onCube={onCube}
       />
       {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}
 

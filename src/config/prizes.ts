@@ -7,12 +7,18 @@ export interface PrizeConfig {
   title: string;
 }
 
-export const PRIZES = [{ id: 'bed', title: 'Лежанка' }] as const satisfies readonly PrizeConfig[];
+export const PRIZES = [
+  { id: 'bed', title: 'Лежанка' },
+  { id: 'cube', title: 'Волшебный куб' },
+] as const satisfies readonly PrizeConfig[];
 
 export type PrizeKind = (typeof PRIZES)[number]['id'];
 
 /** Приз даёт новый зверёк, после которого зверьков стало 25, 50, 75… */
 export const PRIZE_EVERY = 25;
+
+/** Каким по счёту призом за зверьков приходит волшебный куб: третьим — с 75-м зверьком. Все остальные призы — лежанки. */
+export const CUBE_PRIZE_NUMBER = 3;
 
 export function isPrizeKind(x: unknown): x is PrizeKind {
   return typeof x === 'string' && PRIZES.some((p) => p.id === x);

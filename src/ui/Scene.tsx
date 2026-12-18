@@ -7,20 +7,23 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AnimalArt } from '../art/Animal';
 import { Bed, BedSide } from '../art/bed';
+import { Cube } from '../art/cube';
 import { HEART_PATH } from '../art/heart';
 import { Maya } from '../art/maya';
 import { HOLD_SCALE } from '../art/mayaRig';
 import { Medkit, Pill } from '../art/medkit';
-import { ART_POINTS, BED, HELD_CENTER } from '../art/points';
-import type { BedLook } from '../config/prizes';
+import { ART_POINTS, HELD_CENTER } from '../art/points';
+import type { BedLook, PrizeKind } from '../config/prizes';
 import { findColoring, isRare, type SpeciesId } from '../config/species';
-import { ANIMAL_SCALE, BED_SCALE, GROUND, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
+import { ANIMAL_SCALE, GROUND, PRIZE_SCALE, PRIZE_SHAPE, SCENE_CUE, SCENE_DURATION, STAGE, sceneFrame, type SceneFrame, type SceneType } from './sceneTimeline';
 
 export type { SceneType } from './sceneTimeline';
 
 export interface SceneAnimal {
   species: SpeciesId;
   coloring: string;
+  /** Кубический (лечат кубического зверька). */
+  blocky?: boolean;
 }
 
 interface SceneProps {
@@ -95,7 +98,7 @@ export function Scene({ type, animal = null, bedLook = 'royal', onDone, onCue, s
   );
 }
 
-const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение', bed: 'Лежанка' };
+const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', medicine: 'Лекарство', heal: 'Лечение', bed: 'Лежанка', cube: 'Волшебный куб' };
 
 /** Один кадр сцены — SVG STAGE.width × STAGE.height. Отдельно от часов: демо-страница рисует раскадровку. */
 export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: SceneFrame; animal: SceneAnimal | null; bedLook?: BedLook }) {
@@ -107,7 +110,7 @@ export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: Sce
           <Medkit lid={f.medkit.lid} />
         </g>
       )}
-      {f.bed && <GroundBed {...f.bed} look={bedLook} />}
+      {f.prize && <GroundPrize {...f.prize} bedLook={bedLook} />}
       {f.animal && animal && <GroundAnimal {...f.animal} animal={animal} s={f.animalScale} />}
       <g transform={`translate(${f.maya.x} ${GROUND})`}>
         <Maya
@@ -115,8 +118,8 @@ export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: Sce
           face={f.maya.face}
           item={f.maya.pill ? <Pill /> : undefined}
           held={
-            f.maya.held && f.maya.carriesBed ? (
-              <HeldBed bend={f.maya.rig.bend} look={bedLook} />
+            f.maya.held && f.maya.carries ? (
+              <HeldPrize kind={f.maya.carries} bend={f.maya.rig.bend} bedLook={bedLook} />
             ) : f.maya.held && animal ? (
               <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} />
             ) : undefined
@@ -165,32 +168,33 @@ function HeldAnimal({ animal, scale }: { animal: SceneAnimal; scale: number }) {
   const { x, y } = HELD_CENTER;
   return (
     <g transform={`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`}>
-      <AnimalArt species={animal.species} coloring={animal.coloring} pose="held" />
+      <AnimalArt {...animal} pose="held" />
     </g>
   );
 }
 
 /**
- * Лежанка на руках у Майи, вид сбоку. Рука кладёт «зверька» в координатах 200×200 серединой (HELD_CENTER) в точку heldAt,
- * в масштабе HOLD_SCALE; лежанка — серединой вида сбоку (BED.sideCenter) туда же, в масштабе сцены. Наклон корпуса отменяется: лежанку
- * несут ровно, и на траву она встаёт ровно.
+ * Приз на руках у Майи; лежанка — вид сбоку. Рука кладёт «зверька» в координатах 200×200 серединой (HELD_CENTER) в точку heldAt,
+ * в масштабе HOLD_SCALE; приз — точкой grip туда же, в масштабе сцены. Наклон корпуса отменяется: приз
+ * несут ровно, и на траву он встаёт ровно.
  */
-function HeldBed({ bend, look }: { bend: number; look: BedLook }) {
+function HeldPrize({ kind, bend, bedLook }: { kind: PrizeKind; bend: number; bedLook: BedLook }) {
   const { x, y } = HELD_CENTER;
+  const { grip } = PRIZE_SHAPE[kind];
   return (
-    <g transform={`translate(${x} ${y}) rotate(${-bend}) scale(${BED_SCALE / HOLD_SCALE}) translate(${-BED.sideCenter.x} ${-BED.sideCenter.y})`}>
-      <BedSide look={look} />
+    <g transform={`translate(${x} ${y}) rotate(${-bend}) scale(${PRIZE_SCALE / HOLD_SCALE}) translate(${-grip.x} ${-grip.y})`}>
+      {kind === 'cube' ? <Cube shadow={false} /> : <BedSide look={bedLook} />}
     </g>
   );
 }
 
-/** Лежанка на траве: дно на GROUND. Примятая — чуть ниже и шире. */
-function GroundBed({ x, squish, look }: NonNullable<SceneFrame['bed']> & { look: BedLook }) {
-  const sx = BED_SCALE * (1 + 0.04 * squish);
-  const sy = BED_SCALE * (1 - 0.09 * squish);
+/** Приз на траве: дно на GROUND. Примятый — чуть ниже и шире. */
+function GroundPrize({ kind, x, squish, lit, bedLook }: NonNullable<SceneFrame['prize']> & { bedLook: BedLook }) {
+  const sx = PRIZE_SCALE * (1 + 0.04 * squish);
+  const sy = PRIZE_SCALE * (1 - 0.09 * squish);
   return (
-    <g transform={`translate(${x} ${GROUND}) scale(${sx} ${sy}) translate(0 ${-BED.base})`}>
-      <Bed look={look} />
+    <g transform={`translate(${x} ${GROUND}) scale(${sx} ${sy}) translate(0 ${-PRIZE_SHAPE[kind].base})`}>
+      {kind === 'cube' ? <Cube lit={lit} /> : <Bed look={bedLook} />}
     </g>
   );
 }
@@ -204,7 +208,7 @@ function GroundAnimal({ x, pose, sick, hop, animal, s }: NonNullable<SceneFrame[
       : `translate(${x} ${GROUND - hop}) scale(${s}) translate(-100 ${-pts.standBottom})`;
   return (
     <g transform={transform}>
-      <AnimalArt species={animal.species} coloring={animal.coloring} pose={pose} sick={sick} />
+      <AnimalArt {...animal} pose={pose} sick={sick} />
     </g>
   );
 }

@@ -8,12 +8,13 @@
 // в src/art/mayaRig.ts не ломает сцены.
 
 import { HIP_Y, HOLD_SPOT, RIGS, bodyDrop, frontHand, mixRig, type MayaRig } from '../art/mayaRig';
-import { ART_POINTS, BED, type ArtPoints } from '../art/points';
+import { ART_POINTS, BED, CUBE, type ArtPoints } from '../art/points';
+import type { PrizeKind } from '../config/prizes';
 import { speciesSize, type SpeciesId } from '../config/species';
 
-export type SceneType = 'adopt' | 'medicine' | 'heal' | 'bed';
+export type SceneType = 'adopt' | 'medicine' | 'heal' | PrizeKind;
 
-export const SCENE_TYPES: readonly SceneType[] = ['adopt', 'medicine', 'heal', 'bed'];
+export const SCENE_TYPES: readonly SceneType[] = ['adopt', 'medicine', 'heal', 'bed', 'cube'];
 
 /**
  * Темп: расписание ниже записано в «быстрых» миллисекундах, а идёт в PACE раз медленнее.
@@ -21,11 +22,11 @@ export const SCENE_TYPES: readonly SceneType[] = ['adopt', 'medicine', 'heal', '
  */
 const PACE = 1.5;
 
-/** «Лежанка»: когда над ней всплывают сердечки (по расписанию, в «быстрых» мс). */
-const BED_HEARTS = 3200;
+/** «Лежанка» и «Волшебный куб»: когда над призом всплывают сердечки (по расписанию, в «быстрых» мс). Куб тут загорается. */
+const PRIZE_HEARTS = 3200;
 
 /** Длительность по расписанию, в «быстрых» миллисекундах. */
-const BASE_DURATION: Record<SceneType, number> = { adopt: 4200, medicine: 4300, heal: 4500, bed: 4400 };
+const BASE_DURATION: Record<SceneType, number> = { adopt: 4200, medicine: 4300, heal: 4500, bed: 4400, cube: 4400 };
 
 /** Длительность сцены, мс. SPEC.md: 5–7 секунд. */
 export const SCENE_DURATION: Record<SceneType, number> = {
@@ -33,18 +34,20 @@ export const SCENE_DURATION: Record<SceneType, number> = {
   medicine: BASE_DURATION.medicine * PACE,
   heal: BASE_DURATION.heal * PACE,
   bed: BASE_DURATION.bed * PACE,
+  cube: BASE_DURATION.cube * PACE,
 };
 
 /**
  * Главный момент сцены, мс: тут звучит звук события. «Новый друг» — зверёк у груди Майи,
  * «Лекарство» — таблетка долетела до значка аптечки, «Лечение» — зверёк встаёт здоровым,
- * «Лежанка» — Майя взбила подушку, над лежанкой сердечки.
+ * «Лежанка» — Майя взбила подушку, над лежанкой сердечки; «Волшебный куб» — куб загорается.
  */
 export const SCENE_CUE: Record<SceneType, number> = {
   adopt: 2800 * PACE,
   medicine: 3900 * PACE,
   heal: 3100 * PACE,
-  bed: BED_HEARTS * PACE,
+  bed: PRIZE_HEARTS * PACE,
+  cube: PRIZE_HEARTS * PACE,
 };
 
 export const STAGE = { width: 640, height: 400 };
@@ -68,18 +71,18 @@ export interface SceneFrame {
     /** Таблетка в руке. */
     pill: boolean;
     /**
-     * Что на руках: где середина зверька (клубка) или лежанки сбоку (BED.sideCenter), в координатах корпуса Майи
+     * Что на руках: где середина зверька (клубка) или приза (PRIZE_SHAPE.grip), в координатах корпуса Майи
      * (до наклона). null — руки пустые.
      */
     held: { x: number; y: number } | null;
-    /** На руках лежанка, а не зверёк. */
-    carriesBed: boolean;
+    /** На руках приз, а не зверёк. */
+    carries: PrizeKind | null;
   };
   /**
-   * Лежанка на траве: x — середина, дно на GROUND, масштаб — BED_SCALE. squish — насколько её примяли
-   * ладонью (0..1): чуть ниже и шире.
+   * Приз на траве: x — середина, дно на GROUND, масштаб — PRIZE_SCALE. squish — насколько его примяли
+   * ладонью (0..1): чуть ниже и шире. lit — куб загорелся.
    */
-  bed: { x: number; squish: number } | null;
+  prize: { kind: PrizeKind; x: number; squish: number; lit: boolean } | null;
   /**
    * Зверёк на траве (null — его нет или он на руках). x — середина, нижний край на GROUND.
    * Лежачий повёрнут мордочкой к Майе (влево), стоящий — как в вольере. hop — подпрыгнул вверх на столько.
@@ -118,7 +121,7 @@ export function sceneFrame(type: SceneType, t: number, options: SceneOptions = {
   const c: Critter = { scale: ANIMAL_SCALE * speciesSize(species), pts: ART_POINTS[species] };
   if (type === 'adopt') return adopt(time, options.rare ?? false, c);
   if (type === 'medicine') return medicine(time, c);
-  if (type === 'bed') return bed(time);
+  if (type === 'bed' || type === 'cube') return prize(type, time);
   return heal(time, c);
 }
 
@@ -157,7 +160,7 @@ function adopt(t: number, rare: boolean, { scale, pts }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2450 ? 'joy' : 'smile', pill: false, held, carriesBed: false },
+    maya: { x: walkX(t, stopX), rig, face: t >= 2450 ? 'joy' : 'smile', pill: false, held, carries: null },
     animal: t < PICK ? { x: ANIMAL_X, pose: 'lie', sick: false, hop: 0 } : null,
     hearts: t >= 2800 ? { x: stopX + HOLD_SPOT.x + 62, y: GROUND + HOLD_SPOT.y - 20, k: seg(t, 2800, 4200) } : null,
     star: rare && t >= 2650 ? { x: stopX + 92, y: 70, k: seg(t, 2650, 3100) } : null,
@@ -197,7 +200,7 @@ function medicine(t: number, { scale }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null, carriesBed: false },
+    maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null, carries: null },
     medkit: { x: MEDKIT_X, lid: ease(seg(t, 2000, 2350)) },
     flyingPill,
     plusOne: t >= 3900 ? { ...badge, k: seg(t, 3900, 4250) } : null,
@@ -230,7 +233,7 @@ function heal(t: number, { scale, pts }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null, carriesBed: false },
+    maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null, carries: null },
     animal: { x: ANIMAL_X, pose: standing ? 'stand' : 'lie', sick: t < 2700, hop },
     flyingPill,
     sparkles: t >= 2330 && t < 3100 ? { ...center, k: seg(t, 2330, 3100) } : null,
@@ -239,26 +242,34 @@ function heal(t: number, { scale, pts }: Critter): SceneFrame {
 }
 
 /**
- * Масштаб лежанки в сцене (она в единицах рисунка хомяка, BED в src/art/points.ts). Зверька в сцене нет,
- * поэтому лежанка чуть крупнее, чем была бы рядом с хомяком: она здесь главная.
+ * Масштаб приза в сцене (он в единицах рисунка хомяка, BED и CUBE в src/art/points.ts). Зверька в сцене нет,
+ * поэтому приз чуть крупнее, чем был бы рядом с хомяком: он здесь главный.
  */
-export const BED_SCALE = ANIMAL_SCALE * 1.2;
-/** Где Майя несёт лежанку (её середину), в координатах корпуса: перед собой, чуть ниже груди. */
+export const PRIZE_SCALE = ANIMAL_SCALE * 1.2;
+/**
+ * Размеры приза, в его единицах: half — полуширина, base — дно, grip — за какую точку его несут,
+ * center — вокруг чего искорки.
+ */
+export const PRIZE_SHAPE: Record<PrizeKind, { half: number; base: number; grip: { x: number; y: number }; center: { x: number; y: number } }> = {
+  bed: { half: BED.right, base: BED.base, grip: BED.sideCenter, center: BED.center },
+  cube: { half: CUBE.right, base: CUBE.base, grip: CUBE.center, center: CUBE.center },
+};
+/** Где Майя несёт приз (точку grip), в координатах корпуса: перед собой, чуть ниже груди. */
 export const CARRY_SPOT = { x: 62, y: -146 };
-const BED_X = 452;
+const PRIZE_X = 452;
 
 /**
- * Лежанка: Майя входит с лежанкой в руках → наклоняется и ставит её на траву → дважды примахивает
- * подушку ладонью → выпрямляется и радуется, над лежанкой искорки и сердечки.
+ * Приз: Майя входит с ним в руках → наклоняется и ставит на траву → дважды хлопает по нему ладонью
+ * (у лежанки проминается подушка) → выпрямляется и радуется, над призом искорки и сердечки; куб загорается.
  */
-function bed(t: number): SceneFrame {
-  const half = BED.right * BED_SCALE;
-  // Носки кроссовок — перед левым краем лежанки, ладонь — над её левой половиной.
-  const stopX = BED_X - half - 46;
+function prize(kind: PrizeKind, t: number): SceneFrame {
+  const shape = PRIZE_SHAPE[kind];
+  // Носки кроссовок — перед левым краем приза, ладонь — над его левой половиной.
+  const stopX = PRIZE_X - shape.half * PRIZE_SCALE - 46;
   const PUT = 2180;
   const PAT_END = 2900;
 
-  // Идёт как обычно, но руки держат лежанку.
+  // Идёт как обычно, но руки держат приз.
   const walking = walkRig(t);
   let rig: MayaRig = { ...walking, head: RIGS.hold.head, backArm: RIGS.hold.backArm, frontArm: RIGS.hold.frontArm };
   if (t >= WALK_MS + SETTLE_MS) rig = mixRig(RIGS.hold, RIGS.bend, ease(seg(t, WALK_MS + SETTLE_MS, PUT)));
@@ -277,28 +288,28 @@ function bed(t: number): SceneFrame {
     held = CARRY_SPOT;
     const start = WALK_MS + SETTLE_MS;
     if (t >= start) {
-      // Лежанка опускается от груди к траве — туда, где встанет: в координатах опущенного и наклонённого корпуса.
-      const ground = toBody({ x: BED_X - stopX, y: -(BED.base - BED.sideCenter.y) * BED_SCALE - bodyDrop(rig) + rig.lift }, rig.bend);
+      // Приз опускается от груди к траве — туда, где встанет: в координатах опущенного и наклонённого корпуса.
+      const ground = toBody({ x: PRIZE_X - stopX, y: -(shape.base - shape.grip.y) * PRIZE_SCALE - bodyDrop(rig) + rig.lift }, rig.bend);
       const k = ease(seg(t, start, PUT));
       held = { x: CARRY_SPOT.x + (ground.x - CARRY_SPOT.x) * k, y: CARRY_SPOT.y + (ground.y - CARRY_SPOT.y) * k };
     }
   }
 
-  const center = { x: BED_X, y: GROUND - (BED.base - BED.center.y) * BED_SCALE };
+  const center = { x: PRIZE_X, y: GROUND - (shape.base - shape.center.y) * PRIZE_SCALE };
   return {
     ...EMPTY,
     animalScale: ANIMAL_SCALE,
-    maya: { x: walkX(t, stopX), rig, face: t >= 3100 ? 'joy' : 'smile', pill: false, held, carriesBed: held !== null },
-    bed: t >= PUT ? { x: BED_X, squish } : null,
+    maya: { x: walkX(t, stopX), rig, face: t >= 3100 ? 'joy' : 'smile', pill: false, held, carries: held && kind },
+    prize: t >= PUT ? { kind, x: PRIZE_X, squish, lit: kind === 'cube' && t >= PRIZE_HEARTS } : null,
     sparkles: t >= 3000 && t < 3800 ? { ...center, k: seg(t, 3000, 3800) } : null,
-    hearts: t >= BED_HEARTS ? { x: BED_X, y: center.y - 30, k: seg(t, BED_HEARTS, BASE_DURATION.bed) } : null,
+    hearts: t >= PRIZE_HEARTS ? { x: PRIZE_X, y: center.y - 30, k: seg(t, PRIZE_HEARTS, BASE_DURATION[kind]) } : null,
   };
 }
 
 // --- Помощники ---
 
 const EMPTY: Omit<SceneFrame, 'maya' | 'animalScale'> = {
-  bed: null,
+  prize: null,
   animal: null,
   medkit: null,
   flyingPill: null,
