@@ -1,4 +1,5 @@
 // Настройки: статистика, календарь месяца, сохранение и загрузка копии.
+// Нажатие на плитку «зверьков» — страница «Кто живёт в зоопарке» (AnimalsScreen.tsx).
 // SPEC.md, разделы «Статистика» и «Хранение и установка». Открывается нажатием на шестерёнку.
 
 import { useRef, useState } from 'preact/hooks';
@@ -8,6 +9,7 @@ import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, typ
 import type { ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
 import { checkPassword } from '../storage/debugMode';
+import { AnimalsScreen } from './AnimalsScreen';
 import { ask, tell } from './confirm';
 import { plural } from './plural';
 
@@ -41,6 +43,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
   const thisMonth = monthOf(today);
   const firstMonth = monthOf(state.firstDay);
   const [month, setMonth] = useState<Month>(thisMonth);
+  const [animalsOpen, setAnimalsOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const c = counters(state, now);
 
@@ -72,6 +75,8 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
     );
     if (yes) onReplace(check.state);
   }
+
+  if (animalsOpen) return <AnimalsScreen state={state} onBack={() => setAnimalsOpen(false)} />;
 
   return (
     <div class="settings" role="dialog" aria-label="Настройки">
@@ -123,7 +128,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
 
       <section class="stats" aria-label="Статистика">
         <div class="tiles">
-          <Tile icon="🐾" value={c.animals} label="зверьков" />
+          <Tile icon="🐾" value={c.animals} label="зверьков" onPress={() => setAnimalsOpen(true)} />
           <Tile icon="🤒" value={c.sick} label="болеют" />
           <Tile icon="💊" value={c.healed} label="вылечено" />
           <Tile icon="🔥" value={c.streak} label="подряд" />
@@ -219,14 +224,21 @@ function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
   );
 }
 
-function Tile({ icon, value, label }: { icon: string; value: number; label: string }) {
-  return (
-    <div class="tile">
+/** Плитка со счётчиком. С onPress — кнопка. */
+function Tile({ icon, value, label, onPress }: { icon: string; value: number; label: string; onPress?: () => void }) {
+  const content = (
+    <>
       <span class="tile-icon" aria-hidden="true">
         {icon}
       </span>
       <span class="tile-value">{value}</span>
       <span class="tile-label">{label}</span>
-    </div>
+    </>
+  );
+  if (!onPress) return <div class="tile">{content}</div>;
+  return (
+    <button class="tile tile-btn" type="button" onClick={onPress}>
+      {content}
+    </button>
   );
 }

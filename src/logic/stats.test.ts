@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { SPECIES } from '../config/species';
 import type { TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
 import type { Animal, Completion, ZooState } from '../model/types';
 import { createRng } from './rng';
 import { processMissedDays } from './rules';
-import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth } from './stats';
+import { animalsByColoring, compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth } from './stats';
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
@@ -72,6 +73,34 @@ describe('dayStatus', () => {
     const s = processMissedDays(zoo(), at(2026, 12, 3), createRng(1));
     expect(s.animals).toHaveLength(0);
     expect(dayStatus(s, '2026-12-02').shower).toBe('missed');
+  });
+});
+
+describe('animalsByColoring', () => {
+  it('считает по виду и раскраске, вместе с больными и кубическими', () => {
+    const s = zoo([], [
+      animal(1),
+      animal(2, true),
+      { ...animal(3), coloring: 'white', blocky: true },
+      { ...animal(4), species: 'weasel', coloring: 'brown' },
+      { ...animal(5), species: 'wombat', coloring: 'brown' },
+      { ...animal(6), species: 'wombat', coloring: 'brown' },
+    ]);
+    const list = animalsByColoring(s);
+    const counts = (species: string) =>
+      Object.fromEntries(list.find((x) => x.species === species)!.colorings.map((c) => [c.coloring.id, c.count]));
+    expect(counts('hamster')).toEqual({ ginger: 2, white: 1, 'gray-triangle': 0 });
+    // Одинаковый id раскраски у разных видов — разные зверьки.
+    expect(counts('weasel')).toEqual({ brown: 1, 'winter-white': 0 });
+    expect(counts('wombat')).toEqual({ brown: 2, gray: 0 });
+    expect(list.map((x) => x.total)).toEqual([3, 0, 1, 2, 0, 0]);
+  });
+
+  it('пустой зоопарк — все виды и раскраски каталога с нулями', () => {
+    const list = animalsByColoring(zoo());
+    expect(list.map((x) => x.species)).toEqual(SPECIES.map((x) => x.id));
+    expect(list.map((x) => x.colorings.length)).toEqual(SPECIES.map((x) => x.colorings.length));
+    expect(list.flatMap((x) => x.colorings).every((c) => c.count === 0)).toBe(true);
   });
 });
 

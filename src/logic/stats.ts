@@ -1,6 +1,7 @@
 // Статистика для экрана настроек. SPEC.md, раздел «Статистика».
 // Чистые функции: время приходит параметром, состояние не меняется.
 
+import { SPECIES, type ColoringConfig, type SpeciesId } from '../config/species';
 import { TASKS, type TaskId } from '../config/tasks';
 import type { DayKey, ZooState } from '../model/types';
 import { dayKey, nextDay } from './days';
@@ -78,6 +79,30 @@ export function counters(state: ZooState, now: number): Counters {
     bestStreak: best,
     byTask,
   };
+}
+
+/** Сколько в зоопарке зверьков одного вида и сколько из них каждой раскраски. */
+export interface SpeciesCount {
+  species: SpeciesId;
+  title: string;
+  total: number;
+  colorings: { coloring: ColoringConfig; count: number }[];
+}
+
+/**
+ * Зверьки по видам и раскраскам, в порядке каталога (config/species.ts). Есть все раскраски, и те, которых
+ * в зоопарке нет (count 0). Больные и кубические считаются вместе с остальными.
+ */
+export function animalsByColoring(state: ZooState): SpeciesCount[] {
+  return SPECIES.map((s) => {
+    const own = state.animals.filter((a) => a.species === s.id);
+    return {
+      species: s.id,
+      title: s.title,
+      total: own.length,
+      colorings: s.colorings.map((c) => ({ coloring: c, count: own.filter((a) => a.coloring === c.id).length })),
+    };
+  });
 }
 
 /** Месяц календаря: год и номер месяца 1..12. */
