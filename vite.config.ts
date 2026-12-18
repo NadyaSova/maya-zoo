@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -6,8 +7,19 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Сборка в GitHub Actions передаёт её через BASE_PATH (например, "/maya-zoo/").
 const base = process.env.BASE_PATH ?? '/';
 
+/** Версия для src/version.ts: дата, время (по часам автора) и короткий номер последнего коммита. */
+function appVersion(): string {
+  try {
+    const args = ['log', '-1', '--format=%cd · %h', '--date=format:%d.%m.%Y %H:%M'];
+    return execFileSync('git', args, { encoding: 'utf8' }).trim();
+  } catch {
+    return 'неизвестна'; // собрали без git
+  }
+}
+
 export default defineConfig({
   base,
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   // 5173 занят «Просветом». strictPort: если порт занят, сразу ошибка, а не тихий переезд на соседний.
   server: { port: 5180, strictPort: true },
   plugins: [

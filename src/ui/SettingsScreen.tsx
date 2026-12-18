@@ -9,6 +9,7 @@ import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, typ
 import type { ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
 import { checkPassword } from '../storage/debugMode';
+import { APP_VERSION } from '../version';
 import { AnimalsScreen } from './AnimalsScreen';
 import { ask, tell } from './confirm';
 import { plural } from './plural';
@@ -124,6 +125,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
               );
             })}
         </div>
+        <p class="settings-version">Версия {APP_VERSION}</p>
       </section>
 
       <section class="stats" aria-label="Статистика">
