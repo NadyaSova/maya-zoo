@@ -469,7 +469,7 @@ function healthyColors(species: SpeciesId, coloring: string): { c: Colors; sick?
     case 'tiger': {
       const p = (TIGER_COLORINGS[coloring as ColoringId<'tiger'>] ?? TIGER_COLORINGS.strawberry).palette;
       return {
-        c: { B: p.body, b: p.white, E: p.body, I: p.earInner, N: p.nose, P: p.paws, J: p.body, K: p.eye, R: p.iris, O: p.outline, L: p.outline, c: p.cheek, S: p.stripe, V: p.stripe, T: p.body, X: p.stripe },
+        c: { B: p.body, b: p.white, E: p.body, I: p.earInner, N: p.nose, P: p.paws, J: p.body, K: p.eye, R: p.iris, O: p.outline, L: p.outline, c: p.cheek, S: p.stripe, V: p.stripe, T: p.body, X: p.tailTip ?? p.stripe },
       };
     }
     case 'wombat': {

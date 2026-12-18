@@ -104,6 +104,10 @@ const SPECIES_LIST = [
     colorings: [
       // Как настоящие клубничные (золотые) тигры: абрикосово-розоватый, бледные полосы цвета корицы.
       { id: 'strawberry', title: 'Клубничный', rarity: 'common' },
+      // Обычный тигр: рыжий с чёрными полосами.
+      { id: 'ginger', title: 'Рыжий', rarity: 'common' },
+      // Розовее и светлее клубничного, голубые глаза, немного другие полоски, белый кончик хвоста.
+      { id: 'strawberry-blue-eyed', title: 'Клубничный голубоглазый', rarity: 'common' },
     ],
   },
 ] as const satisfies readonly SpeciesConfig[];

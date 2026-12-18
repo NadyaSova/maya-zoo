@@ -3,8 +3,12 @@
 // От кошки отличается круглыми ушами, полосками на лбу и щеках, белыми пятнами над глазами и размером.
 // Белые щёки по краям морды чуть-чуть выступают за голову и входят в силуэт с общей обводкой. Большие выпуклые
 // щёки читались как хомячьи.
-// Раскраска одна — «клубничная», как у настоящих клубничных (золотых) тигров: светлая абрикосово-розоватая
-// шерсть, бледные полосы цвета корицы, почти белые брюхо и морда, розовый нос, светло-зелёные глаза.
+// Раскраски:
+// - клубничная, как у настоящих клубничных (золотых) тигров: светлая абрикосово-розоватая шерсть, бледные
+//   полосы цвета корицы, почти белые брюхо и морда, розовый нос, светло-зелёные глаза;
+// - рыжая: обычный тигр, рыжий с чёрными полосами и янтарными глазами;
+// - клубничная голубоглазая: светлее и розовее клубничной, голубые глаза, полосок меньше и они изогнуты,
+//   белые лапы и кончик хвоста.
 // Больной: бледнее, полузакрытые грустные глаза, без румянца, грустный рот, капля пота.
 //
 // Точки, по которым сцены ставят тигра (нос и середина лежачего, низ стоящего), — в src/art/points.ts.
@@ -27,10 +31,16 @@ interface TigerPalette {
   cheek: string;
   outline: string;
   stripe: string;
+  /** Кончик хвоста другого цвета. Без него хвост до конца в кольцах. */
+  tailTip?: string;
 }
 
 interface TigerColoring {
   palette: TigerPalette;
+  /** Узор полосок: straight — частые, прямые на лбу; curved — их меньше, они длиннее и изогнуты. */
+  pattern: 'straight' | 'curved';
+  /** Полоски поверх румянца: румянец на чёрной полоске выглядит грязным пятном. */
+  stripesOverBlush?: boolean;
 }
 
 /** Палитры по id раскраски из src/config/species.ts. Новая раскраска в конфиге без палитры здесь — ошибка сборки. */
@@ -48,6 +58,39 @@ export const TIGER_COLORINGS: Record<ColoringId<'tiger'>, TigerColoring> = {
       outline: '#c08462',
       stripe: '#cc8a5e',
     },
+    pattern: 'straight',
+  },
+  ginger: {
+    palette: {
+      body: '#f79a48',
+      white: '#fffaf2',
+      earInner: '#f9b9a4',
+      nose: '#ee8391',
+      paws: '#fde3c8',
+      eye: '#2b211c',
+      iris: '#f5cf57',
+      cheek: '#ff9a8a',
+      outline: '#8a4a22',
+      stripe: '#3d2b27',
+    },
+    pattern: 'straight',
+    stripesOverBlush: true,
+  },
+  'strawberry-blue-eyed': {
+    palette: {
+      body: '#fbcfc0',
+      white: '#fffaf7',
+      earInner: '#f7a9b4',
+      nose: '#f0839d',
+      paws: '#fffaf7',
+      eye: '#24384f',
+      iris: '#86cdf7',
+      cheek: '#ff93a3',
+      outline: '#bd7a6c',
+      stripe: '#d98a7c',
+      tailTip: '#fffaf7',
+    },
+    pattern: 'curved',
   },
 };
 
@@ -65,6 +108,7 @@ function sickPalette(p: TigerPalette): TigerPalette {
     cheek: p.cheek,
     outline: paler(p.outline, true),
     stripe: paler(p.stripe),
+    tailTip: p.tailTip && paler(p.tailTip),
   };
 }
 
@@ -72,7 +116,7 @@ export function Tiger({ coloring, sick, pose }: ArtProps) {
   const c = TIGER_COLORINGS[coloring as ColoringId<'tiger'>] ?? FALLBACK;
   const p = sick ? sickPalette(c.palette) : c.palette;
   // Лежачий и на руках — с более тонкими тёмными линиями: в этих позах толстые линии делали рисунок грубым.
-  const look: Look = { p, sick, clipId: `tiger-clip-${useId()}`, k: pose === 'stand' ? 1 : 0.75 };
+  const look: Look = { p, pattern: c.pattern, stripesOverBlush: c.stripesOverBlush ?? false, sick, clipId: `tiger-clip-${useId()}`, k: pose === 'stand' ? 1 : 0.75 };
   if (pose === 'lie') return <Lie {...look} />;
   if (pose === 'held') return <Held {...look} />;
   return <Stand {...look} />;
@@ -80,6 +124,8 @@ export function Tiger({ coloring, sick, pose }: ArtProps) {
 
 interface Look {
   p: TigerPalette;
+  pattern: TigerColoring['pattern'];
+  stripesOverBlush: boolean;
   sick: boolean;
   /** id для clipPath: на странице много тигров, id не должны совпадать. */
   clipId: string;
@@ -111,7 +157,7 @@ const BLUSH_GAP = 1;
 
 /** Силуэт с общей обводкой, белые щёки и полоски по нему, розовое в ушах. */
 function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
-  const { p, clipId, k, sick } = look;
+  const { p, clipId, k, sick, stripesOverBlush } = look;
   const ears = () => fig.ears.map(([cx, cy, r]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} />);
   const cheeks = (fill?: string) =>
     fig.cheeks.map(([cx, cy, rx, ry]) => <ellipse key={`${cx}-${cy}`} cx={cx} cy={cy} rx={rx} ry={ry} fill={fill} />);
@@ -128,6 +174,10 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
       {shape()}
     </>
   );
+  const stripes = () =>
+    fig.stripes.map((d) => (
+      <path key={d} d={lengthen(d, (5.5 - 5.5 * k) / 2)} fill="none" stroke={p.stripe} stroke-width={5.5 * k} stroke-linecap="round" />
+    ));
   return (
     <>
       <g fill={p.body} stroke={p.outline} stroke-width={6 * k} stroke-linejoin="round">
@@ -149,9 +199,7 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
       </g>
       <g clip-path={`url(#${clipId})`}>
         {cheeks(p.white)}
-        {fig.stripes.map((d) => (
-          <path key={d} d={lengthen(d, (5.5 - 5.5 * k) / 2)} fill="none" stroke={p.stripe} stroke-width={5.5 * k} stroke-linecap="round" />
-        ))}
+        {!stripesOverBlush && stripes()}
       </g>
       {/* Румянец только у здорового. Лежит на белой щеке; край со стороны носа идёт вдоль края щеки на расстоянии
           BLUSH_GAP: румянец чуть заходит за этот край и обрезается по щеке, уменьшенной на BLUSH_GAP.
@@ -173,6 +221,7 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
             </g>
           );
         })}
+      {stripesOverBlush && <g clip-path={`url(#${clipId})`}>{stripes()}</g>}
     </>
   );
 }
@@ -202,7 +251,19 @@ function Stand(look: Look) {
       [137, 104, 12, 10],
     ],
     blush: [8.9, 5.8],
-    stripes: [
+    stripes: look.pattern === 'curved' ? [
+      'M85 49 Q92 54 91 64',
+      'M98 46 L98 57',
+      'M111 49 Q104 54 105 64',
+      'M46 84 Q56 82 63 87',
+      'M150 82 Q140 80 133 85',
+      'M50 102 L62 104',
+      'M146 102 L134 104',
+      'M52 132 Q66 144 75 132',
+      'M53 156 Q66 167 75 155',
+      'M152 132 Q140 144 131 132',
+      'M152 156 Q140 167 131 155',
+    ] : [
       'M90 50 L92 62',
       'M98 47 L98 61',
       'M106 50 L104 62',
@@ -262,7 +323,18 @@ function Lie(look: Look) {
       [177, 119, 9, 7.5],
     ],
     blush: [7.2, 4.7],
-    stripes: [
+    stripes: look.pattern === 'curved' ? [
+      'M46 112 Q58 124 46 137',
+      'M70 105 Q82 118 70 132',
+      'M94 102 Q106 115 94 129',
+      'M135 78 Q141 82 140 90',
+      'M146 75 L146 84',
+      'M157 78 Q151 82 152 90',
+      'M107 103 Q114 101 120 105',
+      'M185 103 Q178 101 172 105',
+      'M110 117 L120 118',
+      'M182 117 L172 118',
+    ] : [
       'M40 116 Q46 126 40 138',
       'M58 110 Q63 121 57 132',
       'M78 104 Q83 117 77 129',
@@ -317,7 +389,18 @@ function Held(look: Look) {
       [128, 107, 11.5, 9.5],
     ],
     blush: [7.65, 4.95],
-    stripes: [
+    stripes: look.pattern === 'curved' ? [
+      'M82 61 Q89 65 88 74',
+      'M94 57 L94 67',
+      'M106 61 Q99 65 100 74',
+      'M48 90 Q55 88 61 92',
+      'M140 90 Q133 88 127 92',
+      'M50 105 L60 107',
+      'M138 105 L128 107',
+      'M154 108 Q141 114 146 127',
+      'M160 130 Q146 136 150 149',
+      'M52 128 Q62 132 64 140',
+    ] : [
       'M86 62 L88 72',
       'M94 58 L94 71',
       'M102 62 L100 72',
@@ -407,11 +490,14 @@ function Tail({ p, d, k, rings }: { p: TigerPalette; d: string; k: number; rings
     at = center + w / 2;
   });
   dashes.push(1000);
+  const { tailTip } = p;
   return (
     <g fill="none" stroke-linejoin="round">
       <path d={d} stroke={p.outline} stroke-width={17 + 6 * k} stroke-linecap="round" />
       <path d={d} stroke={p.body} stroke-width={17} stroke-linecap="round" />
       <path d={d} stroke={p.stripe} stroke-width={17} stroke-dasharray={dashes.join(' ')} />
+      {/* Белый кончик: последние 12% длины хвоста, поверх кольца, если оно туда попало. */}
+      {tailTip && <path d={d} pathLength={100} stroke={tailTip} stroke-width={17} stroke-linecap="round" stroke-dasharray="12 200" stroke-dashoffset={-88} />}
     </g>
   );
 }
