@@ -216,6 +216,35 @@ const CAT_HELD = [
   '..DPPDDDDDDDPPDD....',
 ];
 
+// Вислоухая: вместо торчащих ушей — сложенные, по углам головы. Ниже ушей всё как у остальных кошек.
+
+const CAT_FOLDED_STAND = [
+  '..................',
+  '..................',
+  '...BBBBBB.........',
+  'EEEBBBBBBEEE......',
+  'BEEBBBBBBEEB......',
+  ...CAT_STAND.slice(5),
+];
+
+const CAT_FOLDED_LIE = [
+  '........................',
+  '........................',
+  '................BBBBBB..',
+  '..............EEEBBBBEEE',
+  '..............BEEBBBBEEB',
+  ...CAT_LIE.slice(5),
+];
+
+const CAT_FOLDED_HELD = [
+  '....................',
+  '....................',
+  '......BBBBBB........',
+  '...EEEBBBBBBEEE.....',
+  '...BEEBBBBBBEEB.....',
+  ...CAT_HELD.slice(5),
+];
+
 // --- Тигр ---
 
 const TIGER_STAND = [
@@ -410,6 +439,18 @@ const FIGURES: Record<SpeciesId, Record<Pose, Figure>> = {
   },
 };
 
+/** Вислоухая кошка: те же места и капля, другие только ряды с ушами. */
+const CAT_FOLDED: Record<Pose, Figure> = {
+  stand: figure({ ...FIGURES.cat.stand, rows: CAT_FOLDED_STAND }),
+  lie: figure({ ...FIGURES.cat.lie, rows: CAT_FOLDED_LIE }),
+  held: figure({ ...FIGURES.cat.held, rows: CAT_FOLDED_HELD }),
+};
+
+function figureOf(species: SpeciesId, coloring: string, pose: Pose): Figure {
+  const folded = species === 'cat' && CAT_COLORINGS[coloring as ColoringId<'cat'>]?.folded;
+  return folded ? CAT_FOLDED[pose] : FIGURES[species][pose];
+}
+
 /** Капля пота из квадратиков: s — край, S — середина. */
 const DROP_ROWS = ['.s.', 'sSs', 'sSs', '.s.'];
 const DROP_COLORS: PixelColors = { s: '#4f95c9', S: '#a9dcf7' };
@@ -446,7 +487,8 @@ function healthyColors(species: SpeciesId, coloring: string): { c: Colors; sick?
           B: p.body,
           b: p.belly,
           u: p.muzzle,
-          E: points ? p.point : p.body,
+          // Сложенные уши лежат на голове: темнее шерсти, иначе их не видно.
+          E: points ? p.point : col.folded ? mix(p.body, p.outline, 0.35) : p.body,
           I: p.earInner,
           N: p.nose,
           P: p.paws,
@@ -454,7 +496,8 @@ function healthyColors(species: SpeciesId, coloring: string): { c: Colors; sick?
           K: p.eye,
           R: p.iris,
           O: p.outline,
-          L: p.detail ?? p.outline,
+          // У вислоухой тёмный нос: рот светлее, иначе они сливаются.
+          L: p.detail ?? (col.folded ? mix(p.muzzle, p.outline, 0.45) : p.outline),
           c: p.cheek,
           S: stripes ? p.stripe : p.body,
           V: stripes ? p.stripe : p.tail,
@@ -530,7 +573,7 @@ function colors(species: SpeciesId, coloring: string, sick: boolean): Colors {
 
 /** Кубический зверёк без своего <svg> — группа в координатах 200×200. Место поз — как у обычных рисунков. */
 export function BlockyArt({ species, coloring, sick, pose }: ArtProps & { species: SpeciesId }) {
-  const f = FIGURES[species][pose];
+  const f = figureOf(species, coloring, pose);
   const palette = colors(species, coloring, sick);
   return (
     <g>

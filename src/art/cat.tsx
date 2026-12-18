@@ -2,6 +2,7 @@
 // большая круглая голова с треугольными ушами, грушевидное тело, хвост. Вид спереди с лёгким поворотом
 // (мордочка чуть левее середины). Глаза с цветной радужкой и вытянутым зрачком, блики — как у хомяка.
 // Раскраска = палитра + слои: полоски (серая), пятна (трёхцветная) или тёмные отметины (сиамская).
+// У вислоухой своя форма ушей (folded): они сложены вперёд и лежат на голове.
 // Больной: бледнее, полузакрытые грустные глаза, без румянца, грустный рот, капля пота.
 //
 // Точки, по которым сцены ставят кошку (нос и середина лежачей, низ стоящей), — в src/art/points.ts.
@@ -48,6 +49,8 @@ type CatLayer = 'stripes' | 'patches' | 'points';
 interface CatColoring {
   palette: CatPalette;
   layers: readonly CatLayer[];
+  /** Вислоухая: уши сложены вперёд и вниз. */
+  folded?: boolean;
 }
 
 const PINK = { earInner: '#f6b3ad', nose: '#f294a8', cheek: '#ff9a9a' };
@@ -92,6 +95,27 @@ export const CAT_COLORINGS: Record<ColoringId<'cat'>, CatColoring> = {
       point: '#3c3943',
     },
     layers: [],
+  },
+  'gray-fold': {
+    palette: {
+      body: '#8f98a6',
+      belly: '#9ea6b3',
+      muzzle: '#adb5c0',
+      earInner: '#8f98a6',
+      nose: '#4d535f',
+      paws: '#9ea6b3',
+      eye: '#24262b',
+      iris: '#35cfc4',
+      cheek: '#ff9a9a',
+      outline: '#555c69',
+      stripe: '#8f98a6',
+      tail: '#8f98a6',
+      patchA: '#8f98a6',
+      patchB: '#8f98a6',
+      point: '#8f98a6',
+    },
+    layers: [],
+    folded: true,
   },
   calico: {
     palette: {
@@ -169,6 +193,7 @@ export function Cat({ coloring, sick, pose }: ArtProps) {
     stripes: c.layers.includes('stripes'),
     patches: c.layers.includes('patches'),
     points: c.layers.includes('points'),
+    folded: c.folded ?? false,
     clipId: `cat-clip-${useId()}`,
   };
   if (pose === 'lie') return <Lie {...look} />;
@@ -182,6 +207,7 @@ interface Look {
   stripes: boolean;
   patches: boolean;
   points: boolean;
+  folded: boolean;
   /** id для clipPath: на странице много кошек, id не должны совпадать. */
   clipId: string;
 }
@@ -190,6 +216,8 @@ interface Look {
 interface Figure {
   /** Уши — треугольники силуэта. Отдельно: у сиамской они тёмные. */
   ears: readonly string[];
+  /** Голова: середина и размер относительно сидящей. По ней ставятся уши вислоухой. */
+  head: readonly [x: number, y: number, scale: number];
   /** Голова и тело; рисуются несколько раз (обводка, заливка, обрезка), поэтому функция. */
   shape: () => ComponentChildren;
   /** Маска сиамской вокруг носа: [x, y, rx, ry]. */
@@ -202,10 +230,32 @@ interface Figure {
   patches: readonly (readonly [number, number, number, number, 'A' | 'B'])[];
 }
 
+/**
+ * Сложенные уши вислоухой: маленькие плоские треугольники по углам головы, немного выступают уголками, но не свисают по бокам.
+ * ear — само ухо, rim — его нижний край (сверху ухо переходит в голову без линии). side: −1 — левое, 1 — правое.
+ * Координаты внутри — от середины головы сидящей кошки.
+ */
+function foldedEar([cx, cy, scale]: Figure['head'], side: -1 | 1): { ear: string; rim: string } {
+  const at = (x: number, y: number) => `${(cx + side * x * scale).toFixed(1)} ${(cy + y * scale).toFixed(1)}`;
+  const edge = `C${at(45.4, -17.1)} ${at(36.4, -16.8)} ${at(29.9, -21.8)} C${at(27.2, -23.9)} ${at(25.5, -26.4)} ${at(24.7, -29.4)}`;
+  return {
+    ear: `M${at(22, -40)} C${at(28, -43.5)} ${at(36, -43)} ${at(41.5, -37.5)} C${at(46.5, -32.5)} ${at(49, -27.5)} ${at(49.5, -21.5)} ${edge} L${at(22, -40)} Z`,
+    // Начало линии чуть за кончиком уха, под обводкой: иначе внутри уха виден бугорок.
+    rim: `M${at(50.4, -20.3)} ${edge}`,
+  };
+}
+
+/** Голова. У вислоухой она шире и с высокой круглой макушкой: она выше ушей, иначе верх кажется плоским. */
+function Head({ folded, cx, cy, rx, ry }: { folded: boolean; cx: number; cy: number; rx: number; ry: number }) {
+  return folded ? <ellipse cx={cx} cy={cy - ry * 0.05} rx={rx * 1.08} ry={ry * 1.08} /> : <ellipse cx={cx} cy={cy} rx={rx} ry={ry} />;
+}
+
 /** Силуэт с общей обводкой, полоски или пятна по нему, розовое в ушах. */
 function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
-  const { p, stripes, patches, points, clipId } = look;
-  const ears = (fill?: string) => fig.ears.map((d) => <path key={d} d={d} fill={fill} />);
+  const { p, stripes, patches, points, folded, clipId } = look;
+  const foldedEars = folded ? [foldedEar(fig.head, -1), foldedEar(fig.head, 1)] : [];
+  const earPaths = folded ? foldedEars.map((e) => e.ear) : fig.ears;
+  const ears = (fill?: string) => earPaths.map((d) => <path key={d} d={d} fill={fill} />);
   const all = () => (
     <>
       {ears()}
@@ -238,18 +288,33 @@ function Silhouette({ look, fig }: { look: Look; fig: Figure }) {
           </>
         )}
       </g>
-      {/* Розовое в ушах видно только на ушах: маска — уши белым, голова и тело чёрным. */}
-      <defs>
-        <mask id={`${clipId}-ears`}>
-          <g fill="#ffffff">{ears()}</g>
-          <g fill="#000000">{fig.shape()}</g>
-        </mask>
-      </defs>
-      <g mask={`url(#${clipId}-ears)`}>
-        {fig.innerEars.map((d) => (
-          <path key={d} d={d} fill={p.earInner} stroke-linejoin="round" />
-        ))}
-      </g>
+      {folded ? (
+        // Сложенные уши лежат поверх головы, розового не видно.
+        <>
+          {ears(p.body)}
+          {/* Край уха мягче обводки, ближе к цвету шерсти; обрезан по силуэту, чтобы не лечь на обводку светлым пятном. */}
+          <g clip-path={`url(#${clipId})`} fill="none" stroke={mix(p.body, p.outline, 0.25)} stroke-width={2.8} stroke-linecap="round">
+            {foldedEars.map((e) => (
+              <path key={e.rim} d={e.rim} />
+            ))}
+          </g>
+        </>
+      ) : (
+        <>
+          {/* Розовое в ушах видно только на ушах: маска — уши белым, голова и тело чёрным. */}
+          <defs>
+            <mask id={`${clipId}-ears`}>
+              <g fill="#ffffff">{ears()}</g>
+              <g fill="#000000">{fig.shape()}</g>
+            </mask>
+          </defs>
+          <g mask={`url(#${clipId}-ears)`}>
+            {fig.innerEars.map((d) => (
+              <path key={d} d={d} fill={p.earInner} stroke-linejoin="round" />
+            ))}
+          </g>
+        </>
+      )}
     </>
   );
 }
@@ -264,9 +329,10 @@ function Stand(look: Look) {
     shape: () => (
       <>
         <ellipse cx={102} cy={142} rx={48} ry={44} />
-        <ellipse cx={98} cy={86} rx={48} ry={41} />
+        <Head folded={look.folded} cx={98} cy={86} rx={48} ry={41} />
       </>
     ),
+    head: [98, 86, 1],
     mask: [94, 96, 31, 25],
     innerEars: ['M62.2 57.5 L63.8 35.3 L78.6 47.6 Z', 'M118.4 46.5 L133.2 35.9 L134.8 57.2 Z'],
     stripes: [
@@ -301,7 +367,8 @@ function Stand(look: Look) {
       <Leg p={p} x={100} />
       <Paw x={82} y={182} rx={13} ry={7} toes fill={p.paws} line={p.outline} />
       <Paw x={110} y={182} rx={13} ry={7} toes fill={p.paws} line={p.outline} />
-      <Face p={p} sick={sick} place={{ x: 94, y: 99, scale: 1 }} eyes={sick ? 'sick' : 'open'} />
+      {/* У вислоухой капля ниже: на обычном месте она закрывала бы сложенное ухо. */}
+      <Face p={p} sick={sick} bigSmile={look.folded} place={{ x: 94, y: 99, scale: 1 }} eyes={sick ? 'sick' : 'open'} drop={look.folded ? [43, -15] : undefined} />
     </g>
   );
 }
@@ -318,9 +385,10 @@ function Lie(look: Look) {
     shape: () => (
       <>
         {body()}
-        <ellipse cx={146} cy={106} rx={38} ry={33} />
+        <Head folded={look.folded} cx={146} cy={106} rx={38} ry={33} />
       </>
     ),
+    head: [146, 106, 0.8],
     mask: [146, 113, 27, 21],
     innerEars: ['M118.6 82.4 L119.4 61.9 L130.9 73.3 Z', 'M164.1 73.5 L173.9 62 L175.6 83.4 Z'],
     stripes: [
@@ -351,7 +419,7 @@ function Lie(look: Look) {
       {/* Хвост растёт из самой левой точки попы (x ≈ 26, y ≈ 139): левый край хвоста совпадает с краем тела,
           дальше хвост идёт вниз вдоль попы и вперёд по траве. */}
       <Tail p={p} d="M33.5 140 C32 160 50 167 110 163" />
-      <Face p={p} sick={sick} place={{ x: 146, y: 116, scale: 0.85 }} eyes={sick ? 'sick' : 'open'} drop={[-42, -8]} />
+      <Face p={p} sick={sick} bigSmile={look.folded} place={{ x: 146, y: 116, scale: 0.85 }} eyes={sick ? 'sick' : 'open'} drop={[-42, -8]} />
       <Paw x={132} y={159} rx={10} ry={5} toes fill={p.paws} line={p.outline} />
       <Paw x={158} y={159} rx={10} ry={5} toes fill={p.paws} line={p.outline} />
     </g>
@@ -367,9 +435,10 @@ function Held(look: Look) {
     shape: () => (
       <>
         {ball()}
-        <ellipse cx={94} cy={94} rx={44} ry={38} />
+        <Head folded={look.folded} cx={94} cy={94} rx={44} ry={38} />
       </>
     ),
+    head: [94, 94, 0.92],
     mask: [94, 101, 28, 22],
     innerEars: ['M61 69.7 L61.8 46.8 L75.7 58.2 Z', 'M113.4 57.9 L124.9 48 L128.2 70.2 Z'],
     stripes: [
@@ -395,7 +464,8 @@ function Held(look: Look) {
       </defs>
       <ellipse cx={112} cy={162} rx={42} ry={18} fill={p.belly} clip-path={`url(#${clipId}-ball)`} />
       <Tail p={p} d="M160 138 C170 170 122 178 82 172 C68 170 60 165 56 158" />
-      <Face p={p} sick={sick} place={{ x: 94, y: 104, scale: 0.9 }} eyes={sick ? 'sick' : 'happy'} />
+      {/* У вислоухой капля ниже: на обычном месте она закрывала бы сложенное ухо. */}
+      <Face p={p} sick={sick} bigSmile={look.folded} place={{ x: 94, y: 104, scale: 0.9 }} eyes={sick ? 'sick' : 'happy'} drop={look.folded ? [41, -14] : undefined} />
       {/* Передние лапки лежат на хвосте. Под мордочкой они читались как пятачок. */}
       <Paw x={90} y={168} rx={11} ry={6} toes fill={p.paws} line={p.outline} />
       <Paw x={122} y={168} rx={11} ry={6} toes fill={p.paws} line={p.outline} />
@@ -427,6 +497,8 @@ interface FaceProps {
   /** (x, y) — нос, scale — размер относительно сидящей кошки. */
   place: { x: number; y: number; scale: number };
   eyes: EyeKind;
+  /** Широкая улыбка потемнее: у вислоухой обычный рот в размере вольера не виден, и она кажется грустной. */
+  bigSmile?: boolean;
   /** Где капля пота у больного, в координатах мордочки (от носа). По умолчанию — на виске у правого глаза. */
   drop?: readonly [number, number];
 }
@@ -435,7 +507,7 @@ interface FaceProps {
  * Мордочка. Координаты внутри — от носа (0, 0). Слои снизу вверх: светлые подушечки усов, щёчки, глаза,
  * нос треугольником, рот «ω», усы.
  */
-function Face({ p, sick, place, eyes, drop = [40, -30] }: FaceProps) {
+function Face({ p, sick, place, eyes, bigSmile, drop = [40, -30] }: FaceProps) {
   const line = p.detail ?? p.outline;
   return (
     <g transform={`translate(${place.x} ${place.y}) scale(${place.scale})`}>
@@ -454,6 +526,8 @@ function Face({ p, sick, place, eyes, drop = [40, -30] }: FaceProps) {
       <ellipse cx={-1.8} cy={-1.8} rx={1.6} ry={0.9} fill="#ffffff" opacity={0.6} />
       {sick ? (
         <path d="M0 3 L0 6 M-5 10.5 Q0 6.5 5 10.5" fill="none" stroke={line} stroke-width={2} stroke-linecap="round" />
+      ) : bigSmile ? (
+        <path d="M0 3 L0 7 M-12.5 4 Q-7.5 14.5 0 7 Q7.5 14.5 12.5 4" fill="none" stroke={mix(line, p.eye, 0.6)} stroke-width={2.8} stroke-linecap="round" stroke-linejoin="round" />
       ) : (
         <path d="M0 3 L0 6.5 M-7 6.5 Q-3.5 11 0 6.5 Q3.5 11 7 6.5" fill="none" stroke={line} stroke-width={2} stroke-linecap="round" />
       )}

@@ -55,6 +55,8 @@ const SPECIES_LIST = [
     colorings: [
       { id: 'gray-tabby', title: 'Серая полосатая', rarity: 'common' },
       { id: 'black', title: 'Чёрная', rarity: 'common' },
+      // Вся серая, без полосок; уши сложены вперёд и вниз, бирюзовые глаза.
+      { id: 'gray-fold', title: 'Серая вислоухая', rarity: 'common' },
       // Белая с рыжими и чёрными пятнами.
       { id: 'calico', title: 'Трёхцветная', rarity: 'rare' },
       // Кремовая, тёмно-коричневые уши, маска, лапы и хвост, голубые глаза.
