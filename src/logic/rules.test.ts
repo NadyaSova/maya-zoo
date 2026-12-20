@@ -12,7 +12,9 @@ import {
   allowedSpecies,
   canComplete,
   completeTask,
+  forgottenTasks,
   healAnimal,
+  markForgotten,
   MAX_COLORING_GAP,
   MAX_SPECIES_GAP,
   moveAnimal,
@@ -950,5 +952,90 @@ describe('волшебный куб', () => {
     const s = toggleBlocky(zoo(1, { sick: 1, medicines: 1 }), 'a100');
     expect(healAnimal(s, 'a100', now).animals[1]).toMatchObject({ sick: false, blocky: true });
     expect(homework(zoo(3)).state.animals.at(-1)).toMatchObject({ blocky: false });
+  });
+});
+
+describe('забытые отметки', () => {
+  const NOW = at(2026, 12, 13, 10);
+  /** 12.12 (суббота, посуда не нужна) хомяка покормили, а душ не отметили: заболел один зверёк. */
+  function missedShower(healthy = 5, patch: Partial<ZooState> = {}): ZooState {
+    return processMissedDays({ ...zoo(healthy), lastProcessedDay: '2026-12-11', completions: [done('hamster', '2026-12-12')], ...patch }, NOW, rng());
+  }
+
+  it('душ за вчера: зверёк выздоравливает без лекарства, пропуска нет, приходит новый зверёк', () => {
+    const before = frozen(missedShower());
+    expect(sickCount(before)).toBe(1);
+    const r = markForgotten(before, 'shower', '2026-12-12', NOW, rng());
+    expect(sickCount(r.state)).toBe(0);
+    expect(r.state.sicknessEvents).toEqual([]);
+    expect(r.state.healEvents).toEqual([]);
+    expect(r.state.medicines).toBe(0);
+    expect(r.reward.kind).toBe('animal');
+    expect(r.state.animals).toHaveLength(6);
+    expect(r.state.completions.at(-1)).toMatchObject({ taskId: 'shower', day: '2026-12-12', completedAt: NOW, reward: r.reward });
+    expect(migrate(r.state)).toEqual(r.state);
+    // Сегодняшний душ не занят, а вчерашний второй раз не отметить.
+    expect(canComplete(r.state, 'shower', NOW)).toBe(true);
+    expect(errorCode(() => markForgotten(r.state, 'shower', '2026-12-12', NOW, rng()))).toBe('cannot-mark');
+    expect(processMissedDays(r.state, NOW, rng())).toBe(r.state);
+  });
+
+  it('через много дней: выздоравливает только заболевший из-за этого пропуска, награда всё равно зверёк', () => {
+    const now = at(2026, 12, 16, 10);
+    const before = processMissedDays(missedShower(20), now, rng(3));
+    const victim = before.sicknessEvents.find((e) => e.day === '2026-12-12')!.animalId;
+    const r = markForgotten(before, 'shower', '2026-12-12', now, rng());
+    expect(sickCount(r.state)).toBe(sickCount(before) - 1);
+    expect(r.state.animals.find((a) => a.id === victim)).toMatchObject({ sick: false, sickSince: null });
+    expect(r.state.sicknessEvents).toHaveLength(before.sicknessEvents.length - 1);
+    expect(r.reward.kind).toBe('animal');
+  });
+
+  it('зверька уже вылечили: лекарство возвращается, а новая болезнь от другого пропуска остаётся', () => {
+    const sick = missedShower(1, { medicines: 1 });
+    const healed = healAnimal(sick, 'a0', NOW);
+    expect(markForgotten(healed, 'shower', '2026-12-12', NOW, rng()).state.medicines).toBe(1);
+
+    const again = processMissedDays(healed, at(2026, 12, 14, 10), rng());
+    expect(again.animals[0]).toMatchObject({ sick: true, sickSince: '2026-12-13' });
+    const r = markForgotten(again, 'shower', '2026-12-12', at(2026, 12, 14, 10), rng());
+    expect(r.state.animals[0]).toMatchObject({ sick: true, sickSince: '2026-12-13' });
+    expect(r.state.medicines).toBe(1);
+  });
+
+  it('пропуск никого не заразил — просто новый зверёк', () => {
+    const before = missedShower(0);
+    expect(before.sicknessEvents).toEqual([{ day: '2026-12-12', taskId: 'shower', animalId: null }]);
+    const r = markForgotten(before, 'shower', '2026-12-12', NOW, rng());
+    expect(r.state.animals).toHaveLength(1);
+    expect(r.state.sicknessEvents).toEqual([]);
+    expect(r.state.medicines).toBe(0);
+  });
+
+  it('за «Покормить хомяка» приходит хомяк; 25-й зверёк приносит приз, 10-й включает прогулку', () => {
+    const before = missedShower(24, { completions: [done('shower', '2026-12-12')] });
+    const r = markForgotten(before, 'hamster', '2026-12-12', NOW, rng());
+    expect(r.state.animals.at(-1)!.species).toBe('hamster');
+    expect(r.prize?.completionId).toBe(r.state.completions.at(-1)!.id);
+    expect(walkModeOn(markForgotten(missedShower(9), 'shower', '2026-12-12', NOW, rng()).state, NOW)).toBe(true);
+  });
+
+  it('идущий сегодня таймер того же задания не снимается', () => {
+    const activeTimer = { taskId: 'shower' as const, startedAt: NOW - 1000, durationSec: 300 };
+    const r = markForgotten({ ...missedShower(), activeTimer }, 'shower', '2026-12-12', NOW, rng());
+    expect(r.state.activeTimer).toEqual(activeTimer);
+  });
+
+  it('отметить можно только прошедший день и неотмеченное задание, которое тогда уже было', () => {
+    const ids = (day: string) => forgottenTasks(missedShower(), day, NOW).map((t) => t.id);
+    expect(ids('2026-12-12')).toEqual(['shower', 'dishes', 'homework']);
+    expect(ids('2026-12-07')).toEqual(['shower', 'dishes', 'homework']); // хомяка ещё не было
+    expect(ids('2026-12-08')).toContain('hamster');
+    expect(ids('2026-12-01')).toContain('shower'); // день первого запуска
+    expect(ids('2026-11-30')).toEqual([]);
+    expect(ids('2026-12-13')).toEqual([]);
+    // До 04:00 вчерашний день ещё не кончился.
+    expect(forgottenTasks(missedShower(), '2026-12-12', at(2026, 12, 13, 3, 59))).toEqual([]);
+    expect(errorCode(() => markForgotten(missedShower(), 'shower', '2026-12-13', NOW, rng()))).toBe('cannot-mark');
   });
 });

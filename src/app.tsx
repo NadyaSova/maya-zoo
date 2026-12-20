@@ -14,6 +14,7 @@ import * as clock from './logic/clock';
 import {
   completeTask,
   healAnimal,
+  markForgotten,
   moveAnimal,
   placePrize,
   RuleError,
@@ -24,7 +25,7 @@ import {
   walkModeOn,
 } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
-import type { Animal, Prize, Reward, ZooState } from './model/types';
+import type { Animal, DayKey, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
 import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
@@ -231,6 +232,23 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
       }
     } catch (e) {
       // Кнопка уже должна быть неактивна; сюда попадаем только при гонке нажатий.
+      if (e instanceof RuleError) console.warn(e.message);
+      else throw e;
+    }
+  }
+
+  /**
+   * Забытая отметка за прошедший день (из настроек, по паролю). Сохраняется сразу, а сцены ждут, пока закроют
+   * настройки: взрослый отмечает всё забытое, закрывает настройки и отдаёт планшет Майе.
+   */
+  function onMarkForgotten(taskId: TaskId, day: DayKey) {
+    unlockAudio();
+    try {
+      const { state: next, reward, prize } = markForgotten(stateRef.current, taskId, day, clock.now(), Math.random);
+      void commit(next);
+      showReward(reward, next, prize);
+    } catch (e) {
+      // Задание уже отмечено; сюда попадаем только при гонке нажатий.
       if (e instanceof RuleError) console.warn(e.message);
       else throw e;
     }
@@ -480,6 +498,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           onClose={() => setSettingsOpen(false)}
           onExport={onExport}
           onReplace={onReplace}
+          onMarkForgotten={onMarkForgotten}
           onEnterDebug={onEnterDebug}
           onLeaveDebug={() => void onLeaveDebug()}
         />
@@ -498,7 +517,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           onLeave={() => void onLeaveDebug()}
         />
       )}
-      {scene && visible && (
+      {scene && visible && !settingsOpen && (
         <Scene key={scene.key} type={scene.type} animal={scene.animal} bedLook={scene.bedLook} onCue={SCENE_SOUND[scene.type]} onDone={onSceneDone} />
       )}
 

@@ -1,17 +1,20 @@
 // Настройки: статистика, календарь месяца, сохранение и загрузка копии.
 // Нажатие на плитку «зверьков» — страница «Кто живёт в зоопарке» (AnimalsScreen.tsx).
-// SPEC.md, разделы «Статистика» и «Хранение и установка». Открывается нажатием на шестерёнку.
+// По паролю — отладка или забытые отметки: тогда дни календаря нажимаются (ForgottenDialog.tsx).
+// SPEC.md, разделы «Статистика», «Забытые отметки» и «Хранение и установка». Открывается нажатием на шестерёнку.
 
 import { useRef, useState } from 'preact/hooks';
-import { TASKS } from '../config/tasks';
+import { TASKS, type TaskId } from '../config/tasks';
 import { dayKey } from '../logic/days';
+import { forgottenTasks } from '../logic/rules';
 import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, type Month } from '../logic/stats';
-import type { ZooState } from '../model/types';
+import type { DayKey, ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
 import { checkPassword } from '../storage/debugMode';
 import { APP_VERSION } from '../version';
 import { AnimalsScreen } from './AnimalsScreen';
 import { ask, tell } from './confirm';
+import { ForgottenDialog } from './ForgottenDialog';
 import { plural } from './plural';
 
 interface Props {
@@ -22,6 +25,8 @@ interface Props {
   onExport: () => void;
   /** Заменить зоопарк состоянием из копии (уже проверенным и подтверждённым). */
   onReplace: (state: ZooState) => void;
+  /** Отметить задание, забытое в прошедший день. Сцены награды начнутся, когда настройки закроют. */
+  onMarkForgotten: (taskId: TaskId, day: DayKey) => void;
   /** Открыт отладочный зоопарк (storage/debugMode.ts). */
   debug: boolean;
   /** Пароль отладки верный: перезапуститься с отладочным зоопарком. */
@@ -39,12 +44,16 @@ function shortDate(ms: number): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
-export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug, onEnterDebug, onLeaveDebug }: Props) {
+export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMarkForgotten, debug, onEnterDebug, onLeaveDebug }: Props) {
   const today = dayKey(now);
   const thisMonth = monthOf(today);
   const firstMonth = monthOf(state.firstDay);
   const [month, setMonth] = useState<Month>(thisMonth);
   const [animalsOpen, setAnimalsOpen] = useState(false);
+  /** Отмечаем забытое: дни, где есть что отметить, нажимаются. Кончается с закрытием настроек. */
+  const [marking, setMarking] = useState(false);
+  /** День, для которого открыто окно с забытыми заданиями. */
+  const [markDay, setMarkDay] = useState<DayKey | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const c = counters(state, now);
 
@@ -109,8 +118,9 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
               if (!day) return <div key={`empty-${i}`} class="calendar-day calendar-out" />;
               const active = day >= state.firstDay && day <= today;
               const marks = active ? dayStatus(state, day) : null;
-              return (
-                <div key={day} class={`calendar-day${day === today ? ' calendar-today' : ''}${active ? '' : ' calendar-inactive'}`}>
+              const className = `calendar-day${day === today ? ' calendar-today' : ''}${active ? '' : ' calendar-inactive'}`;
+              const content = (
+                <>
                   <span class="calendar-num">{Number(day.slice(8))}</span>
                   {marks && (
                     <span class="calendar-marks">
@@ -121,6 +131,18 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
                       ))}
                     </span>
                   )}
+                </>
+              );
+              if (marking && forgottenTasks(state, day, now).length > 0) {
+                return (
+                  <button key={day} type="button" class={`${className} calendar-markable`} onClick={() => setMarkDay(day)}>
+                    {content}
+                  </button>
+                );
+              }
+              return (
+                <div key={day} class={className}>
+                  {content}
                 </div>
               );
             })}
@@ -142,37 +164,66 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, debug
           ))}
         </div>
 
-        <div class="backup">
-          <button class="backup-btn" type="button" onClick={onExport}>
-            <span aria-hidden="true">💾</span> Сохранить копию
-          </button>
-          <button class="backup-btn" type="button" onClick={() => fileRef.current?.click()}>
-            <span aria-hidden="true">📂</span> Загрузить копию
-          </button>
-          {/* Без accept: на Android файл .json в «Загрузках» может иметь другой тип и пропасть из списка. */}
-          <input ref={fileRef} type="file" hidden onChange={onFile} />
-        </div>
+        {/* Пока отмечают забытое, копия не нужна: на её месте подсказка, и всё помещается на экран. */}
+        {!marking && (
+          <div class="backup">
+            <button class="backup-btn" type="button" onClick={onExport}>
+              <span aria-hidden="true">💾</span> Сохранить копию
+            </button>
+            <button class="backup-btn" type="button" onClick={() => fileRef.current?.click()}>
+              <span aria-hidden="true">📂</span> Загрузить копию
+            </button>
+            {/* Без accept: на Android файл .json в «Загрузках» может иметь другой тип и пропасть из списка. */}
+            <input ref={fileRef} type="file" hidden onChange={onFile} />
+          </div>
+        )}
 
-        {debug ? (
-          <button class="debug-entry debug-entry-on" type="button" onClick={onLeaveDebug}>
-            🛠 Выйти из отладки
-          </button>
+        {marking ? (
+          <div class="marking">
+            <p class="marking-hint">Нажми на день в календаре и выбери, что Майя сделала. Зверьки придут, когда закроешь настройки.</p>
+            <button class="debug-entry debug-entry-on" type="button" onClick={() => setMarking(false)}>
+              Больше не отмечать
+            </button>
+          </div>
+        ) : debug ? (
+          <div class="debug-choice">
+            <button class="debug-entry debug-entry-on" type="button" onClick={() => setMarking(true)}>
+              ✏️ Отметить забытое
+            </button>
+            <button class="debug-entry debug-entry-on" type="button" onClick={onLeaveDebug}>
+              🛠 Выйти из отладки
+            </button>
+          </div>
         ) : (
-          <DebugLogin onEnter={onEnterDebug} />
+          <DebugLogin onEnter={onEnterDebug} onMark={() => setMarking(true)} />
         )}
       </section>
+
+      {markDay && (
+        <ForgottenDialog
+          day={markDay}
+          tasks={forgottenTasks(state, markDay, now)}
+          onMark={(taskId) => {
+            onMarkForgotten(taskId, markDay);
+            setMarkDay(null);
+          }}
+          onClose={() => setMarkDay(null)}
+        />
+      )}
     </div>
   );
 }
 
 /**
  * Вход в отладку: неприметная кнопка, по ней — поле пароля. Пароль — storage/debugMode.ts.
+ * После пароля выбор: отметить забытое в настоящем зоопарке или открыть отладочный.
  * Отладка нужна взрослым, поэтому кнопки здесь меньше 120 px.
  */
-function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
+function DebugLogin({ onEnter, onMark }: { onEnter: () => Promise<void>; onMark: () => void }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
   const [busy, setBusy] = useState(false);
 
   if (!open) {
@@ -183,14 +234,17 @@ function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
     );
   }
 
-  async function onSubmit(e: Event) {
+  function onSubmit(e: Event) {
     e.preventDefault();
-    if (busy) return;
-    if (!checkPassword(password)) {
+    if (checkPassword(password)) {
+      setUnlocked(true);
+    } else {
       setWrong(true);
       setPassword('');
-      return;
     }
+  }
+
+  async function enter() {
     setBusy(true);
     try {
       await onEnter(); // страница перезагрузится
@@ -200,8 +254,21 @@ function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
     }
   }
 
+  if (unlocked) {
+    return (
+      <div class="debug-choice">
+        <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onMark}>
+          ✏️ Отметить забытое
+        </button>
+        <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={() => void enter()}>
+          🛠 Отладочный зоопарк
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <form class="debug-login" onSubmit={(e) => void onSubmit(e)}>
+    <form class="debug-login" onSubmit={onSubmit}>
       <input
         type="password"
         aria-label="Пароль отладки"
@@ -215,7 +282,7 @@ function DebugLogin({ onEnter }: { onEnter: () => Promise<void> }) {
           setWrong(false);
         }}
       />
-      <button type="submit" disabled={busy || password === ''}>
+      <button type="submit" disabled={password === ''}>
         Войти
       </button>
       <button type="button" onClick={() => setOpen(false)}>

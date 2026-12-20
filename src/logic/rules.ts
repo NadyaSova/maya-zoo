@@ -1,4 +1,4 @@
-// Правила зоопарка: пропуски и болезнь, награда и её отмена, лечение, режим прогулки, призы, волшебный куб. SPEC.md, разделы «Задания»,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, забытые отметки, лечение, режим прогулки, призы, волшебный куб. SPEC.md, разделы «Задания»,
 // «Пропуски и болезнь», «Награда и лечение», «Режим прогулки» и «Призы за каждые 25 зверьков». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
@@ -12,7 +12,7 @@ import { pickFrom, pickWeighted, type Rng } from './rng';
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
 export class RuleError extends Error {
   constructor(
-    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo' | 'no-prize',
+    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo' | 'no-prize' | 'cannot-mark',
     message: string,
   ) {
     super(message);
@@ -105,12 +105,28 @@ export function completeTask(
 
   const s = processMissedDays(state, now, rng);
   const sick = s.animals.filter((a) => a.sick).length;
+  const given = giveReward(s, task, dayKey(now), now, rng, task.rewardSpecies === null && sick > s.medicines);
+  const timer = given.state.activeTimer;
+  return { ...given, state: { ...given.state, activeTimer: timer?.taskId === taskId ? null : timer } };
+}
 
+/** Итог выполнения: новое состояние, награда и приз, если новый зверёк его принёс. */
+interface Given {
+  state: ZooState;
+  reward: Reward;
+  prize: Prize | null;
+}
+
+/**
+ * Записывает выполнение задания за день day и выдаёт награду: medicine — лекарство, иначе новый зверёк
+ * (с ним — режим прогулки и приз, если положены). Пропуски и то, можно ли выполнить задание, проверяет вызывающий.
+ */
+function giveReward(s: ZooState, task: TaskConfig & { id: TaskId }, day: DayKey, now: number, rng: Rng, medicine: boolean): Given {
   let reward: Reward;
   let animals = s.animals;
   let medicines = s.medicines;
   let nextAnimal = s.nextAnimal;
-  if (task.rewardSpecies === null && sick > s.medicines) {
+  if (medicine) {
     reward = { kind: 'medicine' };
     medicines += 1;
   } else {
@@ -124,13 +140,13 @@ export function completeTask(
 
   const completion: Completion = {
     id: newId('c', now, rng, new Set(s.completions.map((c) => c.id))),
-    taskId,
-    day: dayKey(now),
+    taskId: task.id,
+    day,
     completedAt: now,
     reward,
   };
 
-  const gift = s.walkBonus && completion.day >= WALK_BONUS_FROM;
+  const gift = s.walkBonus && dayKey(now) >= WALK_BONUS_FROM;
   const walkStarts = reward.kind === 'animal' && (gift || animals.length % WALK_MODE_EVERY === 0);
   const prize = reward.kind === 'animal' && prizeOwed(s.prizes, animals.length) ? newPrize(s, nextPrizeKind(s.prizes), completion.id, now, rng) : null;
 
@@ -140,7 +156,6 @@ export function completeTask(
       animals,
       medicines,
       completions: [...s.completions, completion],
-      activeTimer: s.activeTimer?.taskId === taskId ? null : s.activeTimer,
       walkMode: walkStarts ? { until: now + WALK_MODE_MS, completionId: completion.id, bonus: gift } : s.walkMode,
       walkBonus: gift && walkStarts ? false : s.walkBonus,
       nextAnimal,
@@ -149,6 +164,46 @@ export function completeTask(
     reward,
     prize,
   };
+}
+
+/**
+ * Задания, которые можно отметить за прошедший день задним числом (markForgotten): в этот день они уже были
+ * (startDay) и не отмечены. Выходной задания не мешает. Сегодня, будущие дни и дни до первого запуска — пусто.
+ */
+export function forgottenTasks(state: ZooState, day: DayKey, now: number): (TaskConfig & { id: TaskId })[] {
+  if (day < state.firstDay || day >= dayKey(now)) return [];
+  return TASKS.filter(
+    (t) => (t.startDay === null || day >= t.startDay) && !state.completions.some((c) => c.day === day && c.taskId === t.id),
+  );
+}
+
+/**
+ * Забытая отметка: задание было сделано в прошедший день day, но его не отметили (SPEC.md, «Забытые отметки»).
+ * Последствия пропуска убираются: запись о нём удаляется, заболевший из-за него зверёк выздоравливает без лекарства.
+ * Если его уже вылечили, в аптечку возвращается потраченное лекарство. Награда — всегда новый зверёк, даже если
+ * есть другие больные. Идущий таймер не меняется: он про сегодняшний день.
+ */
+export function markForgotten(state: ZooState, taskId: TaskId, day: DayKey, now: number, rng: Rng): Given {
+  const task = findTask(taskId);
+  if (!task) throw new RuleError('unknown-task', `Неизвестное задание: ${taskId}`);
+  if (!forgottenTasks(state, day, now).some((t) => t.id === taskId)) {
+    throw new RuleError('cannot-mark', `Задание ${taskId} нельзя отметить за ${day}`);
+  }
+  return giveReward(forgiveMiss(processMissedDays(state, now, rng), taskId, day), task, day, now, rng, false);
+}
+
+/** Убирает пропуск задания за день и болезнь от него. Пропуска не было — ничего не меняется. */
+function forgiveMiss(state: ZooState, taskId: TaskId, day: DayKey): ZooState {
+  const miss = state.sicknessEvents.find((e) => e.day === day && e.taskId === taskId);
+  if (!miss) return state;
+  const s = { ...state, sicknessEvents: state.sicknessEvents.filter((e) => e !== miss) };
+  const animal = s.animals.find((a) => a.id === miss.animalId);
+  if (!animal) return s;
+  // За один день зверёк заболевает не больше одного раза, поэтому день болезни указывает на этот пропуск.
+  if (animal.sick && animal.sickSince === day) {
+    return { ...s, animals: s.animals.map((a) => (a === animal ? { ...a, sick: false, sickSince: null } : a)) };
+  }
+  return { ...s, medicines: s.medicines + 1 }; // от этой болезни его уже вылечили
 }
 
 /**
