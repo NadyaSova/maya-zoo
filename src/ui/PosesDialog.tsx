@@ -1,6 +1,7 @@
 // Окно «как выглядит зверёк»: одна раскраска крупно во всех позах. SPEC.md, раздел «Статистика».
 // Открывается нажатием на карточку на странице «Кто живёт в зоопарке» (AnimalsScreen.tsx), есть ли такой зверёк или нет.
 // Закрывается крестиком, нажатием мимо окна или «Назад» на Android.
+// Взрослому по паролю здесь же можно заказать этого зверька следующим (SPEC.md, «Следующий зверёк на заказ»).
 
 import { useEffect, useRef } from 'preact/hooks';
 import { Animal } from '../art/Animal';
@@ -14,9 +15,14 @@ interface Props {
   title: string;
   coloring: ColoringConfig;
   onClose: () => void;
+  /**
+   * Только для взрослых (по паролю): кнопка «Придёт следующим». ordered — этот зверёк уже заказан, тогда кнопка
+   * снимает заказ. Без order кнопки нет.
+   */
+  order?: { ordered: boolean; onOrder: (on: boolean) => void };
 }
 
-export function PosesDialog({ species, title, coloring, onClose }: Props) {
+export function PosesDialog({ species, title, coloring, onClose, order }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -52,6 +58,11 @@ export function PosesDialog({ species, title, coloring, onClose }: Props) {
             </div>
           ))}
         </div>
+        {order && (
+          <button class={`poses-order${order.ordered ? ' poses-order-on' : ''}`} type="button" onClick={() => order.onOrder(!order.ordered)}>
+            {order.ordered ? '✕ Не надо следующим' : '🎁 Придёт следующим'}
+          </button>
+        )}
       </div>
     </dialog>
   );

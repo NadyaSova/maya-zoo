@@ -16,6 +16,7 @@ import {
   healAnimal,
   markForgotten,
   moveAnimal,
+  orderNextAnimal,
   placePrize,
   RuleError,
   timerEndsAt,
@@ -25,7 +26,7 @@ import {
   walkModeOn,
 } from './logic/rules';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
-import type { Animal, DayKey, Prize, Reward, ZooState } from './model/types';
+import type { Animal, AnimalLook, DayKey, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
 import { downloadBackup } from './storage/browser';
 import { installConsoleApi } from './storage/console';
@@ -261,6 +262,11 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     if (given.length === 0) return;
     void commit(state);
     for (const g of given) showReward(g.reward, g.after, g.prize);
+  }
+
+  /** Взрослый заказал, кто придёт следующим (из настроек, по паролю); null — заказ снят. */
+  function onOrderNext(look: AnimalLook | null) {
+    void commit(orderNextAnimal(stateRef.current, look));
   }
 
   /** Отмена последней награды за задание без таймера: зверёк уходит из вольера или лекарство из аптечки. */
@@ -508,6 +514,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           onExport={onExport}
           onReplace={onReplace}
           onMarkForgotten={onMarkForgotten}
+          onOrderNext={onOrderNext}
           onEnterDebug={onEnterDebug}
           onLeaveDebug={() => void onLeaveDebug()}
         />

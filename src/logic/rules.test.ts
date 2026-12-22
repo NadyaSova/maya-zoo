@@ -20,6 +20,7 @@ import {
   moveAnimal,
   newBedLook,
   nextPrizeKind,
+  orderNextAnimal,
   placePrize,
   prizeOwed,
   processMissedDays,
@@ -663,6 +664,35 @@ describe('отменённый зверёк приходит снова', () => 
     const hamster = completeTask({ ...base, nextAnimal: look('hamster', 'gray-triangle') }, 'hamster', end, rng()).state;
     expect(hamster.animals[0]).toMatchObject({ species: 'hamster', coloring: 'gray-triangle' });
     expect(hamster.nextAnimal).toBeNull();
+  });
+});
+
+describe('следующий зверёк на заказ', () => {
+  const now = at(2026, 12, 2, 18);
+  const look = (species: SpeciesId, coloring: string): AnimalLook => ({ species, coloring });
+
+  it('приходит заказанный, даже если тигров уже больше всех и голубоглазых больше других раскрасок', () => {
+    const tigers = Array.from({ length: 4 }, (_, i) => animal(i, { species: 'tiger', coloring: 'strawberry-blue-eyed' }));
+    const base = { ...zoo(0), animals: tigers };
+    expect(allowedSpecies(base.animals).map((s) => s.id)).not.toContain('tiger');
+    const ordered = orderNextAnimal(frozen(base), look('tiger', 'strawberry-blue-eyed'));
+    expect(ordered.nextAnimal).toEqual(look('tiger', 'strawberry-blue-eyed'));
+    expect(migrate(ordered)).toEqual(ordered);
+    for (let seed = 1; seed < 20; seed++) {
+      const s = completeTask(ordered, 'homework', now, rng(seed)).state;
+      expect(s.animals.at(-1)).toMatchObject({ species: 'tiger', coloring: 'strawberry-blue-eyed' });
+      expect(s.nextAnimal).toBeNull();
+    }
+  });
+
+  it('заменяет отменённого зверька; null снимает заказ', () => {
+    const s = orderNextAnimal({ ...zoo(0), nextAnimal: look('cat', 'calico') }, look('tiger', 'ginger'));
+    expect(s.nextAnimal).toEqual(look('tiger', 'ginger'));
+    expect(orderNextAnimal(s, null).nextAnimal).toBeNull();
+  });
+
+  it('несуществующего зверька заказать нельзя', () => {
+    expect(errorCode(() => orderNextAnimal(zoo(0), look('tiger', 'calico')))).toBe('unknown-animal');
   });
 });
 

@@ -1121,9 +1121,22 @@ body {
   opacity: 0.75;
 }
 
-/* Такой раскраски в зоопарке пока нет: всё бледное, кроме звёздочки */
-.animals-none > :not(.animals-star) {
+/* Такой раскраски в зоопарке пока нет: всё бледное, кроме звёздочки и подарка */
+.animals-none > :not(.animals-star, .animals-next-mark) {
   opacity: 0.35;
+}
+
+/* Этот зверёк придёт следующим (заказан взрослым или отменён): оранжевая рамка и подарок в углу */
+.animals-next {
+  box-shadow: 0 0 0 4px #f08a24;
+}
+
+.animals-next-mark {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  font-size: 30px;
+  line-height: 1;
 }
 
 /* Окно «как выглядит зверёк» (src/ui/PosesDialog.tsx): одна раскраска во всех позах, в ряд.
@@ -1176,6 +1189,26 @@ body {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* «Придёт следующим»: только для взрослых, по паролю. Цвета — как у кнопок отладки (.debug-entry-on) */
+.poses-order {
+  display: block;
+  min-height: 64px;
+  margin: clamp(8px, 2cqh, 16px) auto 0;
+  padding: 0 28px;
+  border: 3px solid #f08a24;
+  border-radius: 18px;
+  background: transparent;
+  color: #a85600;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.poses-order-on {
+  background: #ffd08a;
 }
 
 .backup {

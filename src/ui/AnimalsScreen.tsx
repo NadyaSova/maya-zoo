@@ -1,18 +1,29 @@
 // «Кто живёт в зоопарке»: сколько зверьков каждого вида и каждой раскраски, сколько редких. SPEC.md, раздел «Статистика».
 // Открывается из настроек нажатием на плитку «зверьков», стрелка возвращает в настройки.
 // Нажатие на карточку — окно со всеми позами этого зверька (PosesDialog.tsx).
+// С onOrder (взрослый ввёл пароль) в окне можно заказать зверька следующим; тот, кто придёт следующим (nextAnimal),
+// отмечен 🎁. SPEC.md, раздел «Следующий зверёк на заказ».
 
 import { useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
 import { StarIcon } from '../art/star';
 import { isRare, type ColoringConfig, type SpeciesId } from '../config/species';
 import { animalsByColoring, rareAnimals } from '../logic/stats';
-import type { ZooState } from '../model/types';
+import type { AnimalLook, ZooState } from '../model/types';
 import { plural } from './plural';
 import { PosesDialog } from './PosesDialog';
 
-export function AnimalsScreen({ state, onBack }: { state: ZooState; onBack: () => void }) {
+interface Props {
+  state: ZooState;
+  onBack: () => void;
+  /** Заказать следующего зверька (null — снять заказ). Без него заказывать нельзя: страницу видит и Майя. */
+  onOrder?: (look: AnimalLook | null) => void;
+}
+
+export function AnimalsScreen({ state, onBack, onOrder }: Props) {
   const [shown, setShown] = useState<{ species: SpeciesId; title: string; coloring: ColoringConfig } | null>(null);
+  const next = onOrder ? state.nextAnimal : null;
+  const isNext = (species: SpeciesId, coloring: string) => next?.species === species && next.coloring === coloring;
 
   return (
     <div class="animals" role="dialog" aria-label="Кто живёт в зоопарке">
@@ -21,8 +32,14 @@ export function AnimalsScreen({ state, onBack }: { state: ZooState; onBack: () =
           ‹
         </button>
         <h2 class="animals-title">
-          В зоопарке {plural(state.animals.length, 'зверёк', 'зверька', 'зверьков')}, из них{' '}
-          {plural(rareAnimals(state), 'редкий', 'редких', 'редких')} <StarIcon class="animals-title-star" />
+          {onOrder ? (
+            'Кто придёт следующим? Нажми на зверька.'
+          ) : (
+            <>
+              В зоопарке {plural(state.animals.length, 'зверёк', 'зверька', 'зверьков')}, из них{' '}
+              {plural(rareAnimals(state), 'редкий', 'редких', 'редких')} <StarIcon class="animals-title-star" />
+            </>
+          )}
         </h2>
       </header>
 
@@ -36,12 +53,17 @@ export function AnimalsScreen({ state, onBack }: { state: ZooState; onBack: () =
               {s.colorings.map(({ coloring, count }) => (
                 <button
                   key={coloring.id}
-                  class={count ? 'animals-card' : 'animals-card animals-none'}
+                  class={`animals-card${count ? '' : ' animals-none'}${isNext(s.species, coloring.id) ? ' animals-next' : ''}`}
                   type="button"
                   onClick={() => setShown({ species: s.species, title: s.title, coloring })}
                 >
                   <Animal class="animals-pic" species={s.species} coloring={coloring.id} />
                   {isRare(coloring.rarity) && <StarIcon class="animals-star" />}
+                  {isNext(s.species, coloring.id) && (
+                    <span class="animals-next-mark" title="Придёт следующим">
+                      🎁
+                    </span>
+                  )}
                   <span class="animals-count">{count}</span>
                   <span class="animals-name">{coloring.title}</span>
                 </button>
@@ -51,7 +73,21 @@ export function AnimalsScreen({ state, onBack }: { state: ZooState; onBack: () =
         ))}
       </div>
 
-      {shown && <PosesDialog {...shown} onClose={() => setShown(null)} />}
+      {shown && (
+        <PosesDialog
+          {...shown}
+          onClose={() => setShown(null)}
+          order={
+            onOrder && {
+              ordered: isNext(shown.species, shown.coloring.id),
+              onOrder: (on) => {
+                onOrder(on ? { species: shown.species, coloring: shown.coloring.id } : null);
+                setShown(null);
+              },
+            }
+          }
+        />
+      )}
     </div>
   );
 }

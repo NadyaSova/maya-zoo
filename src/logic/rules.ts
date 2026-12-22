@@ -3,7 +3,7 @@
 // входное состояние не меняется — возвращается новое.
 
 import { BED_LOOKS, CUBE_PRIZE_NUMBER, PRIZE_EVERY, type BedLook, type PrizeKind } from '../config/prizes';
-import { findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
+import { findColoring, findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
@@ -12,7 +12,7 @@ import { pickFrom, pickWeighted, type Rng } from './rng';
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
 export class RuleError extends Error {
   constructor(
-    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo' | 'no-prize' | 'cannot-mark',
+    readonly code: 'unknown-task' | 'already-done' | 'no-animal' | 'not-sick' | 'no-medicine' | 'cannot-undo' | 'no-prize' | 'cannot-mark' | 'unknown-animal',
     message: string,
   ) {
     super(message);
@@ -349,6 +349,18 @@ export function undoLastReward(state: ZooState, now: number): ZooState {
       ? state.prizes.filter((p) => p.completionId !== completion.id)
       : state.prizes,
   };
+}
+
+/**
+ * Взрослый выбирает, каким будет следующий новый зверёк (SPEC.md, «Следующий зверёк на заказ»): вид и раскраска
+ * кладутся в nextAnimal, как у отменённого зверька, и ограничения ровного распределения на него не действуют.
+ * Заменяет того, кто уже ждал (и отменённого тоже). null — заказ снят, следующий зверёк снова случайный.
+ */
+export function orderNextAnimal(state: ZooState, look: AnimalLook | null): ZooState {
+  if (look && !findColoring(look.species, look.coloring)) {
+    throw new RuleError('unknown-animal', `Нет такого зверька: ${look.species} ${look.coloring}`);
+  }
+  return { ...state, nextAnimal: look && { species: look.species, coloring: look.coloring } };
 }
 
 /** Лечение: тратит одно лекарство, зверёк выздоравливает. */

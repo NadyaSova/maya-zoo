@@ -1,6 +1,7 @@
 // Настройки: статистика, календарь месяца, сохранение и загрузка копии.
 // Нажатие на плитку «зверьков» — страница «Кто живёт в зоопарке» (AnimalsScreen.tsx).
 // По паролю — отладка или забытые отметки: тогда дни календаря нажимаются (ForgottenDialog.tsx).
+// По паролю же — выбрать, кто придёт следующим: страница зверьков, где карточку можно заказать (AnimalsScreen.tsx).
 // SPEC.md, разделы «Статистика», «Забытые отметки» и «Хранение и установка». Открывается нажатием на шестерёнку.
 
 import type { ComponentChildren } from 'preact';
@@ -9,7 +10,7 @@ import { TASKS, type TaskId } from '../config/tasks';
 import { dayKey } from '../logic/days';
 import { forgottenTasks } from '../logic/rules';
 import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, type Month } from '../logic/stats';
-import type { DayKey, ZooState } from '../model/types';
+import type { AnimalLook, DayKey, ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
 import { checkPassword } from '../storage/debugMode';
 import { APP_VERSION } from '../version';
@@ -29,6 +30,8 @@ interface Props {
   onReplace: (state: ZooState) => void;
   /** Отметить задания, забытые в прошедший день (одно или несколько). Сцены награды начнутся, когда настройки закроют. */
   onMarkForgotten: (taskIds: TaskId[], day: DayKey) => void;
+  /** Заказать, кто придёт следующим (null — снять заказ). SPEC.md, «Следующий зверёк на заказ». */
+  onOrderNext: (look: AnimalLook | null) => void;
   /** Открыт отладочный зоопарк (storage/debugMode.ts). */
   debug: boolean;
   /** Пароль отладки верный: перезапуститься с отладочным зоопарком. */
@@ -46,12 +49,14 @@ function shortDate(ms: number): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
-export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMarkForgotten, debug, onEnterDebug, onLeaveDebug }: Props) {
+export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMarkForgotten, onOrderNext, debug, onEnterDebug, onLeaveDebug }: Props) {
   const today = dayKey(now);
   const thisMonth = monthOf(today);
   const firstMonth = monthOf(state.firstDay);
   const [month, setMonth] = useState<Month>(thisMonth);
   const [animalsOpen, setAnimalsOpen] = useState(false);
+  /** Страница зверьков открыта для заказа следующего (после пароля или в отладке). */
+  const [ordering, setOrdering] = useState(false);
   /** Отмечаем забытое: дни, где есть что отметить, нажимаются. Кончается с закрытием настроек. */
   const [marking, setMarking] = useState(false);
   /** День, для которого открыто окно с забытыми заданиями. */
@@ -94,6 +99,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
   }
 
   if (animalsOpen) return <AnimalsScreen state={state} onBack={() => setAnimalsOpen(false)} />;
+  if (ordering) return <AnimalsScreen state={state} onBack={() => setOrdering(false)} onOrder={onOrderNext} />;
 
   return (
     <div class="settings" role="dialog" aria-label="Настройки">
@@ -197,12 +203,15 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
             <button class="debug-entry debug-entry-on" type="button" onClick={() => setMarking(true)}>
               ✏️ Отметить забытое
             </button>
+            <button class="debug-entry debug-entry-on" type="button" onClick={() => setOrdering(true)}>
+              🎁 Кто придёт следующим
+            </button>
             <button class="debug-entry debug-entry-on" type="button" onClick={onLeaveDebug}>
               🛠 Выйти из отладки
             </button>
           </div>
         ) : (
-          <DebugLogin unlocked={unlocked} onUnlock={() => setUnlocked(true)} onEnter={onEnterDebug} onMark={() => setMarking(true)} />
+          <DebugLogin unlocked={unlocked} onUnlock={() => setUnlocked(true)} onEnter={onEnterDebug} onMark={() => setMarking(true)} onOrder={() => setOrdering(true)} />
         )}
       </section>
 
@@ -223,7 +232,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
 
 /**
  * Вход в отладку: неприметная кнопка, по ней — поле пароля. Пароль — storage/debugMode.ts.
- * После пароля (unlocked) выбор: отметить забытое в настоящем зоопарке или открыть отладочный.
+ * После пароля (unlocked) выбор: отметить забытое или заказать следующего зверька в настоящем зоопарке, или открыть отладочный.
  * Отладка нужна взрослым, поэтому кнопки здесь меньше 120 px.
  */
 function DebugLogin({
@@ -231,11 +240,13 @@ function DebugLogin({
   onUnlock,
   onEnter,
   onMark,
+  onOrder,
 }: {
   unlocked: boolean;
   onUnlock: () => void;
   onEnter: () => Promise<void>;
   onMark: () => void;
+  onOrder: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -275,6 +286,9 @@ function DebugLogin({
       <div class="debug-choice">
         <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onMark}>
           ✏️ Отметить забытое
+        </button>
+        <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onOrder}>
+          🎁 Кто придёт следующим
         </button>
         <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={() => void enter()}>
           🛠 Отладочный зоопарк
