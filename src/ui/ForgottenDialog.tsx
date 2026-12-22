@@ -1,6 +1,7 @@
 // Окно «Что Майя сделала в этот день»: отметить задание, которое сделали, но забыли отметить.
 // SPEC.md, раздел «Забытые отметки». Открывается из календаря в настройках, когда включена отметка забытого.
-// Нажатие на задание только выбирает его, отмечает вторая кнопка: отменить такую отметку нельзя.
+// Нажатие на задание выбирает его или снимает выбор; можно выбрать несколько. Отмечает вторая кнопка — все выбранные
+// сразу: отменить такую отметку нельзя.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TaskConfig, TaskId } from '../config/tasks';
@@ -11,13 +12,23 @@ interface Props {
   day: DayKey;
   /** Что можно отметить за этот день (logic/rules.ts, forgottenTasks). */
   tasks: readonly (TaskConfig & { id: TaskId })[];
-  onMark: (taskId: TaskId) => void;
+  /** Выбранные задания в порядке списка. */
+  onMark: (taskIds: TaskId[]) => void;
   onClose: () => void;
 }
 
 export function ForgottenDialog({ day, tasks, onMark, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [chosen, setChosen] = useState<TaskId | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<TaskId>>(new Set());
+
+  function toggle(id: TaskId) {
+    setChosen((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -45,9 +56,9 @@ export function ForgottenDialog({ day, tasks, onMark, onClose }: Props) {
             <button
               key={t.id}
               type="button"
-              class={`confirm-btn${chosen === t.id ? ' forgotten-chosen' : ''}`}
-              aria-pressed={chosen === t.id}
-              onClick={() => setChosen(t.id)}
+              class={`confirm-btn${chosen.has(t.id) ? ' forgotten-chosen' : ''}`}
+              aria-pressed={chosen.has(t.id)}
+              onClick={() => toggle(t.id)}
             >
               <span aria-hidden="true"><TaskIcon task={t} /></span> {t.label}
             </button>
@@ -57,7 +68,9 @@ export function ForgottenDialog({ day, tasks, onMark, onClose }: Props) {
           <button type="button" class="confirm-btn" onClick={onClose}>
             Отмена
           </button>
-          <button type="button" class="confirm-btn confirm-ok" disabled={chosen === null} onClick={() => chosen && onMark(chosen)}>
+          <button type="button" class="confirm-btn confirm-ok" disabled={chosen.size === 0}
+            onClick={() => onMark(tasks.filter((t) => chosen.has(t.id)).map((t) => t.id))}
+          >
             Отметить
           </button>
         </div>

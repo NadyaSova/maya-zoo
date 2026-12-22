@@ -1020,6 +1020,17 @@ describe('забытые отметки', () => {
     expect(walkModeOn(markForgotten(missedShower(9), 'shower', '2026-12-12', NOW, rng()).state, NOW)).toBe(true);
   });
 
+  it('несколько заданий за один день в одно и то же время: каждое приносит своего зверька', () => {
+    const first = markForgotten(missedShower(), 'shower', '2026-12-12', NOW, rng());
+    expect(forgottenTasks(first.state, '2026-12-12', NOW).map((t) => t.id)).toEqual(['dishes', 'homework']);
+    const second = markForgotten(first.state, 'homework', '2026-12-12', NOW, rng());
+    expect(second.state.animals).toHaveLength(7);
+    expect(sickCount(second.state)).toBe(0);
+    const ids = second.state.completions.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(forgottenTasks(second.state, '2026-12-12', NOW).map((t) => t.id)).toEqual(['dishes']);
+  });
+
   it('идущий сегодня таймер того же задания не снимается', () => {
     const activeTimer = { taskId: 'shower' as const, startedAt: NOW - 1000, durationSec: 300 };
     const r = markForgotten({ ...missedShower(), activeTimer }, 'shower', '2026-12-12', NOW, rng());

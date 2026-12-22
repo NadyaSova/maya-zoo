@@ -238,20 +238,29 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   }
 
   /**
-   * Забытая отметка за прошедший день (из настроек, по паролю). Сохраняется сразу, а сцены ждут, пока закроют
-   * настройки: взрослый отмечает всё забытое, закрывает настройки и отдаёт планшет Майе.
+   * Забытые отметки за прошедший день (из настроек, по паролю): несколько заданий сразу, по очереди.
+   * Сохраняется сразу, одним сохранением, а сцены ждут, пока закроют настройки: взрослый отмечает всё забытое,
+   * закрывает настройки и отдаёт планшет Майе.
    */
-  function onMarkForgotten(taskId: TaskId, day: DayKey) {
+  function onMarkForgotten(taskIds: TaskId[], day: DayKey) {
     unlockAudio();
-    try {
-      const { state: next, reward, prize } = markForgotten(stateRef.current, taskId, day, clock.now(), Math.random);
-      void commit(next);
-      showReward(reward, next, prize);
-    } catch (e) {
-      // Задание уже отмечено; сюда попадаем только при гонке нажатий.
-      if (e instanceof RuleError) console.warn(e.message);
-      else throw e;
+    const t = clock.now();
+    let state = stateRef.current;
+    const given: { reward: Reward; after: ZooState; prize: Prize | null }[] = [];
+    for (const taskId of taskIds) {
+      try {
+        const { state: next, reward, prize } = markForgotten(state, taskId, day, t, Math.random);
+        state = next;
+        given.push({ reward, after: next, prize });
+      } catch (e) {
+        // Задание уже отмечено; сюда попадаем только при гонке нажатий.
+        if (e instanceof RuleError) console.warn(e.message);
+        else throw e;
+      }
     }
+    if (given.length === 0) return;
+    void commit(state);
+    for (const g of given) showReward(g.reward, g.after, g.prize);
   }
 
   /** Отмена последней награды за задание без таймера: зверёк уходит из вольера или лекарство из аптечки. */

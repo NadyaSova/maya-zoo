@@ -27,8 +27,8 @@ interface Props {
   onExport: () => void;
   /** Заменить зоопарк состоянием из копии (уже проверенным и подтверждённым). */
   onReplace: (state: ZooState) => void;
-  /** Отметить задание, забытое в прошедший день. Сцены награды начнутся, когда настройки закроют. */
-  onMarkForgotten: (taskId: TaskId, day: DayKey) => void;
+  /** Отметить задания, забытые в прошедший день (одно или несколько). Сцены награды начнутся, когда настройки закроют. */
+  onMarkForgotten: (taskIds: TaskId[], day: DayKey) => void;
   /** Открыт отладочный зоопарк (storage/debugMode.ts). */
   debug: boolean;
   /** Пароль отладки верный: перезапуститься с отладочным зоопарком. */
@@ -56,6 +56,11 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
   const [marking, setMarking] = useState(false);
   /** День, для которого открыто окно с забытыми заданиями. */
   const [markDay, setMarkDay] = useState<DayKey | null>(null);
+  /**
+   * Пароль отладки введён (DebugLogin). Хранится здесь, а не в DebugLogin: пока отмечают забытое, DebugLogin
+   * убран с экрана, и после «Больше не отмечать» снова виден выбор без пароля. Кончается с закрытием настроек.
+   */
+  const [unlocked, setUnlocked] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const c = counters(state, now);
 
@@ -197,7 +202,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
             </button>
           </div>
         ) : (
-          <DebugLogin onEnter={onEnterDebug} onMark={() => setMarking(true)} />
+          <DebugLogin unlocked={unlocked} onUnlock={() => setUnlocked(true)} onEnter={onEnterDebug} onMark={() => setMarking(true)} />
         )}
       </section>
 
@@ -205,8 +210,8 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
         <ForgottenDialog
           day={markDay}
           tasks={forgottenTasks(state, markDay, now)}
-          onMark={(taskId) => {
-            onMarkForgotten(taskId, markDay);
+          onMark={(taskIds) => {
+            onMarkForgotten(taskIds, markDay);
             setMarkDay(null);
           }}
           onClose={() => setMarkDay(null)}
@@ -218,17 +223,26 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
 
 /**
  * Вход в отладку: неприметная кнопка, по ней — поле пароля. Пароль — storage/debugMode.ts.
- * После пароля выбор: отметить забытое в настоящем зоопарке или открыть отладочный.
+ * После пароля (unlocked) выбор: отметить забытое в настоящем зоопарке или открыть отладочный.
  * Отладка нужна взрослым, поэтому кнопки здесь меньше 120 px.
  */
-function DebugLogin({ onEnter, onMark }: { onEnter: () => Promise<void>; onMark: () => void }) {
+function DebugLogin({
+  unlocked,
+  onUnlock,
+  onEnter,
+  onMark,
+}: {
+  unlocked: boolean;
+  onUnlock: () => void;
+  onEnter: () => Promise<void>;
+  onMark: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  if (!open) {
+  if (!open && !unlocked) {
     return (
       <button class="debug-entry" type="button" onClick={() => setOpen(true)}>
         🛠 Отладка
@@ -239,7 +253,7 @@ function DebugLogin({ onEnter, onMark }: { onEnter: () => Promise<void>; onMark:
   function onSubmit(e: Event) {
     e.preventDefault();
     if (checkPassword(password)) {
-      setUnlocked(true);
+      onUnlock();
     } else {
       setWrong(true);
       setPassword('');
