@@ -3,6 +3,7 @@
 // По паролю — отладка или забытые отметки: тогда дни календаря нажимаются (ForgottenDialog.tsx).
 // SPEC.md, разделы «Статистика», «Забытые отметки» и «Хранение и установка». Открывается нажатием на шестерёнку.
 
+import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { TASKS, type TaskId } from '../config/tasks';
 import { dayKey } from '../logic/days';
@@ -16,6 +17,7 @@ import { AnimalsScreen } from './AnimalsScreen';
 import { ask, tell } from './confirm';
 import { ForgottenDialog } from './ForgottenDialog';
 import { plural } from './plural';
+import { TaskIcon } from './TaskIcon';
 
 interface Props {
   state: ZooState;
@@ -126,7 +128,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
                     <span class="calendar-marks">
                       {TASKS.map((t) => (
                         <span key={t.id} class={`calendar-mark mark-${marks[t.id]}`} title={t.title}>
-                          {t.icon}
+                          <TaskIcon task={t} />
                         </span>
                       ))}
                     </span>
@@ -160,7 +162,7 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
         </div>
         <div class="tiles">
           {TASKS.map((t) => (
-            <Tile key={t.id} icon={t.icon} value={c.byTask[t.id]} label={t.label.toLowerCase()} />
+            <Tile key={t.id} icon={<TaskIcon task={t} />} value={c.byTask[t.id]} label={t.label.toLowerCase()} />
           ))}
         </div>
 
@@ -294,7 +296,7 @@ function DebugLogin({ onEnter, onMark }: { onEnter: () => Promise<void>; onMark:
 }
 
 /** Плитка со счётчиком. С onPress — кнопка. */
-function Tile({ icon, value, label, onPress }: { icon: string; value: number; label: string; onPress?: () => void }) {
+function Tile({ icon, value, label, onPress }: { icon: ComponentChildren; value: number; label: string; onPress?: () => void }) {
   const content = (
     <>
       <span class="tile-icon" aria-hidden="true">

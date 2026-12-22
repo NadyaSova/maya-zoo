@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TaskConfig, TaskId } from '../config/tasks';
 import type { DayKey } from '../model/types';
+import { TaskIcon } from './TaskIcon';
 
 interface Props {
   day: DayKey;
@@ -48,7 +49,7 @@ export function ForgottenDialog({ day, tasks, onMark, onClose }: Props) {
               aria-pressed={chosen === t.id}
               onClick={() => setChosen(t.id)}
             >
-              <span aria-hidden="true">{t.icon}</span> {t.label}
+              <span aria-hidden="true"><TaskIcon task={t} /></span> {t.label}
             </button>
           ))}
         </div>

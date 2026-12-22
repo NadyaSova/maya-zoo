@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact';
 import { TASKS, type TaskId } from '../config/tasks';
 import { taskStatus } from '../logic/timer';
 import type { ZooState } from '../model/types';
+import { TaskIcon } from './TaskIcon';
 
 interface Props {
   state: ZooState;
@@ -35,7 +36,7 @@ export function TasksPanel({ state, now, onTask, top, bottom }: Props) {
               onClick={() => onTask(task.id)}
             >
               <span class="task-icon" aria-hidden="true">
-                {task.icon}
+                <TaskIcon task={task} />
               </span>
               <span class="task-label">{task.label}</span>
               {status === 'done' && (

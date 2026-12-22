@@ -8,6 +8,7 @@ import { findTask } from '../config/tasks';
 import * as clock from '../logic/clock';
 import { clockText, remainingMs } from '../logic/timer';
 import type { ZooState } from '../model/types';
+import { TaskIcon } from './TaskIcon';
 
 interface Props {
   state: ZooState;
@@ -51,7 +52,7 @@ export function TimerScreen({ state, onCancel }: Props) {
         </svg>
         <div class="timer-center">
           <span class="timer-icon" aria-hidden="true">
-            {task?.icon}
+            {task && <TaskIcon task={task} />}
           </span>
           <span class="timer-clock">{clockText(left)}</span>
         </div>
