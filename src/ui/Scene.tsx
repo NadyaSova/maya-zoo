@@ -105,7 +105,7 @@ const SCENE_TITLE: Record<SceneType, string> = { adopt: 'Новый друг', m
 export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: SceneFrame; animal: SceneAnimal | null; bedLook?: BedLook }) {
   return (
     <svg class="scene-stage" viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}>
-      <Backdrop />
+      {f.evening ? <EveningBackdrop clear={f.evening.clear} /> : <Backdrop />}
       {f.medkit && (
         <g transform={`translate(${f.medkit.x} ${GROUND})`}>
           <Medkit lid={f.medkit.lid} />
@@ -122,7 +122,7 @@ export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: Sce
             f.maya.held && f.maya.carries ? (
               <HeldPrize kind={f.maya.carries} bend={f.maya.rig.bend} bedLook={bedLook} />
             ) : f.maya.held && animal ? (
-              <HeldAnimal animal={animal} scale={f.animalScale / ANIMAL_SCALE} />
+              <HeldAnimal animal={animal} sick={f.maya.heldSick} scale={f.animalScale / ANIMAL_SCALE} />
             ) : undefined
           }
           heldAt={f.maya.held ?? undefined}
@@ -133,6 +133,7 @@ export function SceneStage({ frame: f, animal, bedLook = 'royal' }: { frame: Sce
           <Pill />
         </g>
       )}
+      {f.evening && <Rain {...f.evening} />}
       {f.sparkles && <Sparkles {...f.sparkles} />}
       {f.hearts && <Hearts {...f.hearts} />}
       {f.star && <RareStar {...f.star} />}
@@ -164,12 +165,95 @@ function Backdrop() {
   );
 }
 
+/** Звёзды вечернего неба: x, y, радиус. */
+const STARS = [
+  [48, 52, 2.4], [150, 34, 1.8], [214, 88, 2.2], [292, 44, 2.6], [352, 104, 1.8], [420, 30, 2], [604, 118, 2.2], [92, 128, 1.8],
+] as const;
+
+/** Сумрачный вечер: тучи, голое дерево, тёмная мокрая трава, лужи. clear 0..1 — тучи расходятся, видны луна и звёзды. */
+function EveningBackdrop({ clear }: { clear: number }) {
+  return (
+    <g>
+      <rect width={STAGE.width} height={STAGE.height} fill="#6f7c9c" />
+      <rect y={GROUND - 170} width={STAGE.width} height={150} fill="#8b91ad" />
+      {/* Распогодилось: небо синее и чище. */}
+      <rect width={STAGE.width} height={STAGE.height} fill="#5b76b4" opacity={clear * 0.75} />
+      <g opacity={clear}>
+        <circle cx={92} cy={70} r={42} fill="#fff4b8" opacity={0.25} />
+        <circle cx={92} cy={70} r={28} fill="#fff4b8" />
+        {STARS.map(([x, y, r]) => (
+          <circle key={x} cx={x} cy={y} r={r} fill="#fffbe0" />
+        ))}
+      </g>
+      <path d={`M0 ${GROUND - 70} Q160 ${GROUND - 120} 330 ${GROUND - 78} T640 ${GROUND - 90} V${STAGE.height} H0 Z`} fill="#5f7f74" />
+      {/* Голое дерево на холме. */}
+      <g transform={`translate(196 ${GROUND - 34})`} fill="none" stroke="#4a4654" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M0 0 C4 -40 -4 -70 2 -108" stroke-width={13} />
+        <path d="M1 -62 C-14 -84 -32 -92 -48 -118 M2 -84 C16 -104 34 -108 48 -134 M2 -106 C0 -124 -10 -138 -12 -156" stroke-width={7} />
+        <path d="M-29 -94 C-42 -96 -52 -94 -62 -98 M28 -110 C40 -108 50 -110 60 -106 M-6 -132 C2 -142 8 -148 10 -160" stroke-width={4} />
+      </g>
+      <rect y={GROUND - 30} width={STAGE.width} height={STAGE.height - GROUND + 30} fill="#5d8a6c" />
+      <rect y={GROUND + 14} width={STAGE.width} height={STAGE.height - GROUND} fill="#4d785d" />
+      <g fill="#8fa9c4" stroke="#7690b0" stroke-width={2}>
+        <ellipse cx={562} cy={GROUND + 8} rx={46} ry={7} />
+        <ellipse cx={250} cy={GROUND + 30} rx={58} ry={8} />
+      </g>
+      <g stroke="#36604a" stroke-width={3} stroke-linecap="round" fill="none">
+        {[40, 150, 350, 500, 610].map((x) => (
+          <path key={x} d={`M${x} ${GROUND + 30} l-9 -8 M${x + 4} ${GROUND + 30} l-3 -13 M${x + 8} ${GROUND + 30} l8 -7`} />
+        ))}
+      </g>
+      {/* Тучи расходятся в стороны и тают. */}
+      <g opacity={1 - clear}>
+        <g transform={`translate(${-90 * clear} 0)`} fill="#4f5975">
+          <ellipse cx={70} cy={36} rx={110} ry={34} />
+          <ellipse cx={170} cy={24} rx={96} ry={36} />
+          <ellipse cx={130} cy={58} rx={70} ry={20} fill="#5c6785" />
+        </g>
+        <g transform={`translate(${90 * clear} 0)`} fill="#4f5975">
+          <ellipse cx={340} cy={22} rx={120} ry={32} />
+          <ellipse cx={470} cy={34} rx={110} ry={36} />
+          <ellipse cx={600} cy={24} rx={90} ry={40} />
+          <ellipse cx={420} cy={60} rx={76} ry={18} fill="#5c6785" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+/** Сколько капель и за сколько мс капля пролетает сцену. */
+const DROPS = 60;
+const DROP_MS = 900;
+
+/** Дробь 0..1 для капли i: на вид случайная, но всегда одна и та же. */
+function scatter(i: number, salt: number): number {
+  const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/** Дождь и сумрак поверх зверька и Майи: когда распогоживается, дождь редеет, а сумрак светлеет. */
+function Rain({ clear, fall }: { clear: number; fall: number }) {
+  return (
+    <g>
+      <rect width={STAGE.width} height={STAGE.height} fill="#2c3a66" opacity={0.2 * (1 - clear)} />
+      <g stroke="#cfe0f5" stroke-width={2} stroke-linecap="round" opacity={0.65 * (1 - clear)}>
+        {Array.from({ length: DROPS }, (_, i) => {
+          // Капли раскиданы без случайности: кадр зависит только от времени.
+          const y = (((scatter(i, 1) + fall / DROP_MS) % 1) * (STAGE.height + 40)) - 30;
+          const x = scatter(i, 2) * (STAGE.width + 80) - y * 0.16;
+          return <path key={i} d={`M${x} ${y} l-3 18`} />;
+        })}
+      </g>
+    </g>
+  );
+}
+
 /** Зверёк на руках у Майи: Майя держит хомяка, зверёк другого вида крупнее в scale раз (вокруг середины клубка). */
-function HeldAnimal({ animal, scale }: { animal: SceneAnimal; scale: number }) {
+function HeldAnimal({ animal, sick, scale }: { animal: SceneAnimal; sick: boolean; scale: number }) {
   const { x, y } = HELD_CENTER;
   return (
     <g transform={`translate(${x} ${y}) scale(${scale}) translate(${-x} ${-y})`}>
-      <AnimalArt {...animal} pose="held" />
+      <AnimalArt {...animal} pose="held" sick={sick} />
     </g>
   );
 }

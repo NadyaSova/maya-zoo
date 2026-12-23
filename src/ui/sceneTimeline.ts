@@ -38,7 +38,7 @@ export const SCENE_DURATION: Record<SceneType, number> = {
 };
 
 /**
- * Главный момент сцены, мс: тут звучит звук события. «Новый друг» — зверёк у груди Майи,
+ * Главный момент сцены, мс: тут звучит звук события. «Новый друг» — зверёк у груди Майи и выздоровел,
  * «Лекарство» — таблетка долетела до значка аптечки, «Лечение» — зверёк встаёт здоровым,
  * «Лежанка» — Майя взбила подушку, над лежанкой сердечки; «Волшебный куб» — куб загорается.
  */
@@ -55,7 +55,7 @@ export const GROUND = 352;
 /** Масштаб хомяка в сцене. */
 export const ANIMAL_SCALE = 0.5;
 
-export type MayaFaceKind = 'smile' | 'joy';
+export type MayaFaceKind = 'smile' | 'joy' | 'worry';
 
 export interface SceneFrame {
   /**
@@ -77,7 +77,14 @@ export interface SceneFrame {
     held: { x: number; y: number } | null;
     /** На руках приз, а не зверёк. */
     carries: PrizeKind | null;
+    /** Зверёк на руках ещё больной. */
+    heldSick: boolean;
   };
+  /**
+   * Сумрачный дождливый вечер вместо ясного дня. clear — насколько распогодилось (0 — дождь и тучи,
+   * 1 — дождя нет, видны луна и звёзды), fall — сколько мс уже идёт дождь (от него — где сейчас капли).
+   */
+  evening: { clear: number; fall: number } | null;
   /**
    * Приз на траве: x — середина, дно на GROUND, масштаб — PRIZE_SCALE. squish — насколько его примяли
    * ладонью (0..1): чуть ниже и шире. lit — куб загорелся.
@@ -136,13 +143,17 @@ const SETTLE_MS = 180;
 const ANIMAL_X = 452;
 const MEDKIT_X = 470;
 
-/** Новый друг: зверёк лежит → Майя входит, наклоняется, поднимает его на руки → радуется (редкий — звёздочка). */
+/**
+ * Новый друг: сумрачный вечер, дождь, больной зверёк лежит один → Майя входит, наклоняется, поднимает его на руки →
+ * у груди он выздоравливает и радуется, дождь стихает (редкий — звёздочка).
+ */
 function adopt(t: number, rare: boolean, { scale, pts }: Critter): SceneFrame {
   const bendHand = frontHand(RIGS.bend);
   // Руки — у ближнего к Майе края зверька, чтобы колени и кроссовки на него не наезжали.
   // Зверёк крупнее — край дальше от середины.
   const stopX = ANIMAL_X - 14 * (scale / ANIMAL_SCALE) - bendHand.x;
   const PICK = 2250;
+  const HUG = 2800;
 
   let rig = walkRig(t);
   if (t >= WALK_MS + SETTLE_MS) rig = mixRig(RIGS.stand, RIGS.bend, ease(seg(t, 1580, 2080)));
@@ -160,8 +171,10 @@ function adopt(t: number, rare: boolean, { scale, pts }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2450 ? 'joy' : 'smile', pill: false, held, carries: null },
-    animal: t < PICK ? { x: ANIMAL_X, pose: 'lie', sick: false, hop: 0 } : null,
+    maya: { x: walkX(t, stopX), rig, face: t >= HUG ? 'joy' : 'worry', pill: false, held, carries: null, heldSick: held !== null && t < HUG },
+    evening: { clear: ease(seg(t, PICK, 3400)), fall: t * PACE },
+    animal: t < PICK ? { x: ANIMAL_X, pose: 'lie', sick: true, hop: 0 } : null,
+    sparkles: t >= HUG && t < 3500 ? { x: stopX + HOLD_SPOT.x, y: GROUND + HOLD_SPOT.y, k: seg(t, HUG, 3500) } : null,
     hearts: t >= 2800 ? { x: stopX + HOLD_SPOT.x + 62, y: GROUND + HOLD_SPOT.y - 20, k: seg(t, 2800, 4200) } : null,
     star: rare && t >= 2650 ? { x: stopX + 92, y: 70, k: seg(t, 2650, 3100) } : null,
   };
@@ -200,7 +213,7 @@ function medicine(t: number, { scale }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null, carries: null },
+    maya: { x: walkX(t, stopX), rig, face: t >= 2700 ? 'joy' : 'smile', pill: pillInHand, held: null, carries: null, heldSick: false },
     medkit: { x: MEDKIT_X, lid: ease(seg(t, 2000, 2350)) },
     flyingPill,
     plusOne: t >= 3900 ? { ...badge, k: seg(t, 3900, 4250) } : null,
@@ -233,7 +246,7 @@ function heal(t: number, { scale, pts }: Critter): SceneFrame {
   return {
     ...EMPTY,
     animalScale: scale,
-    maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null, carries: null },
+    maya: { x: walkX(t, stopX), rig, face: t >= 2800 ? 'joy' : 'smile', pill: t < GIVE, held: null, carries: null, heldSick: false },
     animal: { x: ANIMAL_X, pose: standing ? 'stand' : 'lie', sick: t < 2700, hop },
     flyingPill,
     sparkles: t >= 2330 && t < 3100 ? { ...center, k: seg(t, 2330, 3100) } : null,
@@ -299,7 +312,7 @@ function prize(kind: PrizeKind, t: number): SceneFrame {
   return {
     ...EMPTY,
     animalScale: ANIMAL_SCALE,
-    maya: { x: walkX(t, stopX), rig, face: t >= 3100 ? 'joy' : 'smile', pill: false, held, carries: held && kind },
+    maya: { x: walkX(t, stopX), rig, face: t >= 3100 ? 'joy' : 'smile', pill: false, held, carries: held && kind, heldSick: false },
     prize: t >= PUT ? { kind, x: PRIZE_X, squish, lit: kind === 'cube' && t >= PRIZE_HEARTS } : null,
     sparkles: t >= 3000 && t < 3800 ? { ...center, k: seg(t, 3000, 3800) } : null,
     hearts: t >= PRIZE_HEARTS ? { x: PRIZE_X, y: center.y - 30, k: seg(t, PRIZE_HEARTS, BASE_DURATION[kind]) } : null,
@@ -309,6 +322,7 @@ function prize(kind: PrizeKind, t: number): SceneFrame {
 // --- Помощники ---
 
 const EMPTY: Omit<SceneFrame, 'maya' | 'animalScale'> = {
+  evening: null,
   prize: null,
   animal: null,
   medkit: null,

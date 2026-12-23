@@ -47,8 +47,8 @@ const IRIS = '#45a6ef';
 const PUPIL = '#1e3a5c';
 const MOUTH = '#d9506a';
 
-/** smile — улыбается; joy — радуется: глаза дугами, рот открыт. */
-export type MayaFace = 'smile' | 'joy';
+/** smile — улыбается; joy — радуется: глаза дугами, рот открыт; worry — жалеет: брови домиком, рот грустный. */
+export type MayaFace = 'smile' | 'joy' | 'worry';
 
 export interface MayaProps {
   pose?: MayaPose;
@@ -312,9 +312,14 @@ function Face({ face }: { face: MayaFace }) {
           </g>
         ),
       )}
+      {face === 'worry' && (
+        <path d={`M${x - 18} ${y - 11} L${x - 5} ${y - 16} M${x + 30} ${y - 11} L${x + 17} ${y - 16}`} fill="none" stroke={HAIR_LINE} stroke-width={3} stroke-linecap="round" />
+      )}
       <path d={`M${x + 8} ${y + 12} Q${x + 11} ${y + 15} ${x + 8} ${y + 17}`} fill="none" stroke={SKIN_LINE} stroke-width={2} stroke-linecap="round" />
       {face === 'joy' ? (
         <path d={`M${x - 1} ${y + 23} Q${x + 8} ${y + 36} ${x + 17} ${y + 23} Z`} fill={MOUTH} stroke={MOUTH} stroke-width={2} stroke-linejoin="round" />
+      ) : face === 'worry' ? (
+        <path d={`M${x + 2} ${y + 28} Q${x + 8} ${y + 23} ${x + 14} ${y + 28}`} fill="none" stroke={MOUTH} stroke-width={2.6} stroke-linecap="round" />
       ) : (
         <path d={`M${x} ${y + 24} Q${x + 8} ${y + 31} ${x + 16} ${y + 24}`} fill="none" stroke={MOUTH} stroke-width={2.6} stroke-linecap="round" />
       )}

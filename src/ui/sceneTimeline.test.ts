@@ -90,7 +90,7 @@ describe('сцены: общее', () => {
 describe('сцена «Новый друг»', () => {
   it('зверёк лежит на траве, пока Майя его не поднимет, потом — у неё на руках', () => {
     const start = sceneFrame('adopt', 0);
-    expect(start.animal).toEqual({ x: expect.any(Number), pose: 'lie', sick: false, hop: 0 });
+    expect(start.animal).toEqual({ x: expect.any(Number), pose: 'lie', sick: true, hop: 0 });
     expect(start.maya.held).toBeNull();
 
     const end = sceneFrame('adopt', SCENE_DURATION.adopt);
@@ -98,6 +98,20 @@ describe('сцена «Новый друг»', () => {
     expect(end.maya.held).toEqual(HOLD_SPOT);
     expect(end.maya.rig).toEqual(RIGS.hold);
     expect(end.maya.face).toBe('joy');
+  });
+
+  it('больной, пока Майя не прижмёт его к груди; потом здоровый, и дождь кончается', () => {
+    expect(sceneFrame('adopt', 0).evening?.clear).toBe(0);
+    const before = sceneFrame('adopt', SCENE_CUE.adopt - 20).maya;
+    expect(before.held).not.toBeNull();
+    expect(before.heldSick).toBe(true);
+    expect(before.face).toBe('worry');
+    const hug = sceneFrame('adopt', SCENE_CUE.adopt);
+    expect(hug.maya.heldSick).toBe(false);
+    expect(hug.sparkles).not.toBeNull();
+    const end = sceneFrame('adopt', SCENE_DURATION.adopt);
+    expect(end.maya.heldSick).toBe(false);
+    expect(end.evening?.clear).toBe(1);
   });
 
   it('Майя поднимает зверька с того места, где он лежал, — без скачка', () => {
