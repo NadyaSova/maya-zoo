@@ -14,7 +14,7 @@ const rng = () => createRng(7);
 const MIN = 60_000;
 
 function animal(i: number): Animal {
-  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, blocky: false };
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, blocky: false, releasedAt: FIRST, housedAt: null };
 }
 
 function zoo(healthy: number, completions: Completion[] = []): ZooState {

@@ -21,7 +21,7 @@ export async function loadState(db: ZooDb, now: number): Promise<ZooState> {
     return state;
   }
   try {
-    const state = migrate(raw);
+    const state = migrate(raw, now);
     if ((raw as { version?: unknown }).version !== STATE_VERSION) await saveState(db, state);
     return state;
   } catch (e) {

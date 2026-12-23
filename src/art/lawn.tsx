@@ -19,13 +19,12 @@ interface Place {
 
 const BUSHES: (Place & { berries: boolean })[] = [
   { left: 6, top: 15, width: 17, berries: true },
-  { left: 57, top: 12.5, width: 11, berries: false },
   { left: 95, top: 14, width: 14, berries: true },
 ];
 
 const ROCKS: Place[] = [
-  { left: 9, top: 96, width: 10 },
-  { left: 82, top: 58, width: 5 },
+  { left: 27, top: 96, width: 8 },
+  { left: 75, top: 58, width: 5 },
 ];
 
 const TUFTS: Place[] = [

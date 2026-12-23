@@ -2,14 +2,20 @@
 // Точка зверька — его лапы (середина нижнего края рисунка): по ней считается и место, и порядок наложения.
 // Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
 // больше места до соседей и больше запаса до краёв вольера.
-// Лежанки и волшебный куб (призы) — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
+// Слева и справа от поляны — колонки домиков (Box.side): поля зверьков, лежанок и куба туда не заходят.
+// Лежанки, волшебный куб и колокольчик — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
 
+import { BUSH } from '../art/bell';
 import { BED, CUBE } from '../art/points';
 import type { Rng } from '../logic/rng';
 
 export interface Box {
   w: number;
   h: number;
+  /** Ширина колонки домиков слева и справа (columnWidth): поляна — то, что между ними. По умолчанию 0. */
+  side?: number;
+  /** Ширина куста с колокольчиком вверху посередине (bellWidth). По умолчанию его нет. */
+  bell?: number;
 }
 
 export interface Point {
@@ -49,6 +55,8 @@ export interface Layout {
   cubeField: Field;
   /** Поставленные кубы, в том же порядке, что и на входе. */
   cubes: Point[];
+  /** Колокольчик как неподвижный сосед; null — его нет. */
+  bell: Spot | null;
 }
 
 /**
@@ -101,14 +109,15 @@ const GAP_Y = HOME_GAP.y;
  * count — сколько места занимают зверьки в «хомяках»: зверёк в scale раз крупнее считается за scale².
  */
 export function animalSize(count: number, box: Box): number {
-  const big = clamp(Math.min(box.w, box.h) * 0.22, MIN_SIZE, MAX_SIZE);
+  const big = clamp(Math.min(box.w - 2 * (box.side ?? 0), box.h) * 0.22, MIN_SIZE, MAX_SIZE);
   if (count <= ROOMY) return Math.round(big);
   return Math.max(MIN_SIZE, Math.round(big * Math.sqrt(ROOMY / count)));
 }
 
 export function fieldFor(box: Box, size: number): Field {
-  const left = size / 2;
-  const right = Math.max(left, box.w - size / 2);
+  const side = box.side ?? 0;
+  const left = side + size / 2;
+  const right = Math.max(left, box.w - side - size / 2);
   const bottom = box.h - bottomMargin(box.h);
   // Уши хомяка — на 0.17 высоты рисунка: при 0.85 они как раз касаются забора.
   const top = Math.min(bottom, box.h * FENCE_SHARE + size * 0.85);
@@ -129,8 +138,9 @@ const BED_TOP_ROOM = 0.8;
  */
 export function bedField(box: Box, size: number): Field {
   const k = size / 200;
-  const left = -BED.left * k;
-  const right = Math.max(left, box.w - BED.right * k);
+  const side = box.side ?? 0;
+  const left = side - BED.left * k;
+  const right = Math.max(left, box.w - side - BED.right * k);
   const bottom = box.h - bottomMargin(box.h) - BED.base * k;
   const top = Math.min(bottom, fieldFor(box, size).top + BED_TOP_ROOM * size);
   return { left, right, top, bottom };
@@ -139,9 +149,68 @@ export function bedField(box: Box, size: number): Field {
 /** Где может стоять волшебный куб: по бокам — край рисунка с тенью, сверху и снизу — как лапы хомяка. */
 export function cubeField(box: Box, size: number): Field {
   const k = (size / 200) * CUBE_SIZE;
-  const left = -CUBE.left * k;
+  const side = box.side ?? 0;
+  const left = side - CUBE.left * k;
   const { top, bottom } = fieldFor(box, size);
-  return { left, right: Math.max(left, box.w - CUBE.right * k), top, bottom };
+  return { left, right: Math.max(left, box.w - side - CUBE.right * k), top, bottom };
+}
+
+/** Ширина колонки домиков: доля ширины вольера, на любом экране — от крупной кнопки до 208 px. */
+export function columnWidth(w: number): number {
+  return Math.round(clamp(w * 0.18, 100, 208));
+}
+
+/** Ширина куста с колокольчиком, px. */
+export function bellWidth(w: number, h: number): number {
+  return Math.round(clamp(Math.min(w, h) * 0.379, 203, 304));
+}
+
+/** Куст с колокольчиком — вверху посередине, у забора: левый верхний угол и размер рисунка, base — где он стоит на траве. */
+export function bellBush(box: Box): { x: number; y: number; w: number; h: number; base: number } {
+  const w = box.bell ?? 0;
+  const h = (w * BUSH.h) / BUSH.w;
+  const base = Math.max(h + 4, box.h * FENCE_SHARE + h * 0.5);
+  return { x: (box.w - w) / 2, y: base - h, w, h, base };
+}
+
+/** Куст среди зверьков — неподвижный сосед: его обходят, чтобы никто не закрывал колокольчик и не прятался за ним. */
+export function bellSpot(box: Box, size: number): Spot | null {
+  if (!box.bell) return null;
+  const bush = bellBush(box);
+  return { x: box.w / 2, y: bush.base - bush.h * 0.1, s: (bush.w * 0.8) / (size * GAP_X) };
+}
+
+/** Место домика: квадрат рисунка (левый верхний угол и сторона), порог двери и с какой он стороны поляны. */
+export interface HouseBox {
+  x: number;
+  y: number;
+  w: number;
+  door: Point;
+  side: 'left' | 'right';
+}
+
+/** Порог двери в рисунке домика, доля стороны сверху (src/art/house.tsx). */
+const DOOR_Y = 0.95;
+/** На столько рядов колонка размечена всегда: пока домиков мало, новый не сдвигает старые. */
+const HOUSE_ROWS = 3;
+
+/** Домики по порядку: чётные — слева, нечётные — справа, сверху вниз, под забором. */
+export function houseLayout(count: number, box: Box): HouseBox[] {
+  const column = box.side ?? 0;
+  const top = box.h * FENCE_SHARE;
+  const row = (box.h - bottomMargin(box.h) - top) / Math.max(HOUSE_ROWS, Math.ceil(count / 2));
+  const w = Math.min(column * 0.96, row);
+  return Array.from({ length: count }, (_, i) => {
+    const side = i % 2 === 0 ? 'left' : 'right';
+    const cx = side === 'left' ? column / 2 : box.w - column / 2;
+    const y = top + row * Math.floor(i / 2) + (row - w) / 2;
+    return { x: cx - w / 2, y, w, door: { x: cx, y: y + w * DOOR_Y }, side };
+  });
+}
+
+/** Край поляны напротив двери: сюда зверёк выходит из домика и отсюда заходит в него. field — поле этого зверька. */
+export function houseGate(house: Pick<HouseBox, 'door' | 'side'>, field: Field): Point {
+  return { x: house.side === 'left' ? field.left : field.right, y: clamp(house.door.y, field.top, field.bottom) };
 }
 
 /** Точка в вольере → доли 0..1 поля (обратно placeIn). Поле в точку — середина. Вне поля — за 0..1. */
@@ -191,6 +260,8 @@ export function spread(
         let dy = b.y - a.y;
         const d = Math.hypot(dx, dy);
         if (d >= need) continue;
+        // Ровно над или под неподвижным соседом: у края поля вниз не отойти, поэтому чуть вбок — дальше разойдутся.
+        if (d >= 1e-9 && (a.fixed || b.fixed) && Math.abs(dx) < 0.01) dx = 0.01;
         if (d < 1e-9) {
           // Совпали — расходятся в сторону, которая зависит только от номеров.
           const angle = (i * 7 + j) * 2.399;
@@ -287,23 +358,26 @@ export function layoutAnimals(
   const bf = bedField(box, size);
   const cf = cubeField(box, size);
   // От лежанки куб отходит, как другая лежанка: иначе, стоя за ней, он закрыл бы вход за задним бортиком.
+  const bell = bellSpot(box, size);
+  const bells = bell ? [{ ...bell, fixed: true }] : [];
   const prizes = spread(
-    [...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })),
+    [...[...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })), ...bells],
     size,
-    [...beds.map(() => bf), ...cubes.map(() => cf)],
+    [...beds.map(() => bf), ...cubes.map(() => cf), ...bells.map(() => field)],
   );
   const bedPoints = prizes.slice(0, beds.length);
-  const cubePoints = prizes.slice(beds.length);
+  const cubePoints = prizes.slice(beds.length, beds.length + cubes.length);
   const homes = spread(
     [
       ...animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
       ...bedPoints.map((b) => ({ ...b, s: BED_SPOT, fixed: true })),
       ...cubePoints.map((c) => ({ ...c, s: CUBE_SPOT, fixed: true })),
+      ...bells,
     ],
     size,
-    [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf)],
+    [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf), ...bells.map(() => field)],
   ).slice(0, animals.length);
-  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints };
+  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints, bell };
 }
 
 /**
@@ -368,13 +442,14 @@ export function nearBed(p: Point, bed: Point, size: number, scale: number, lift:
 /**
  * Дорога из from в to в обход соседей (others, с запасом PASS_GAP) и своей лежанки (nearBed): поиск A* по сетке
  * с шагом WAY_CELL, потом лишние точки убираются — от каждой точки идём к самой дальней, до которой видно напрямик.
+ * bed — null: дорога не к лежанке и не от неё (например, к домику), обходить только соседей.
  * Ищет в поле зверька, расширенном до from и to. Возвращает точки после from, последняя — to; дороги нет — null.
  */
 export function wayAround(
   from: Point,
   to: Point,
   others: readonly Spot[],
-  bed: Point,
+  bed: Point | null,
   size: number,
   scale: number,
   lift: number,
@@ -412,13 +487,15 @@ export function wayAround(
     stamp(o.x, o.y, rx, ry, (p) => ((p.x - o.x) / rx) ** 2 + ((p.y - o.y) / ry) ** 2 < 1);
   }
   // Лежанка — овал nearBed (две половины: вверх 70, вниз 90), расширенный на PAD.
-  const k = size / 200;
-  const bedRx = (BED.right + HALF_WIDTH * scale) * k + pad;
-  const bedCy = bed.y + lift - 22 * k;
-  stamp(bed.x, bedCy, bedRx, 90 * k + pad, (p) => {
-    const dy = p.y - bedCy;
-    return ((p.x - bed.x) / bedRx) ** 2 + (dy / ((dy < 0 ? 70 : 90) * k + pad)) ** 2 < 1;
-  });
+  if (bed) {
+    const k = size / 200;
+    const bedRx = (BED.right + HALF_WIDTH * scale) * k + pad;
+    const bedCy = bed.y + lift - 22 * k;
+    stamp(bed.x, bedCy, bedRx, 90 * k + pad, (p) => {
+      const dy = p.y - bedCy;
+      return ((p.x - bed.x) / bedRx) ** 2 + (dy / ((dy < 0 ? 70 : 90) * k + pad)) ** 2 < 1;
+    });
+  }
   const nearEnd = (p: Point) => Math.hypot(p.x - from.x, p.y - from.y) < room || Math.hypot(p.x - to.x, p.y - to.y) < room;
   const free = (i: number) => i === start || i === goal || !blocked[i] || nearEnd(at(i));
   const ok = (p: Point) => nearEnd(p) || !blocked[index(p)];

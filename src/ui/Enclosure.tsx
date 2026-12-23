@@ -12,26 +12,38 @@
 // другой зверёк. Кто где лежит — только на экране, в состоянии не хранится.
 // Волшебный куб (SPEC.md, «Волшебный куб») стоит на траве, как лежанка. Нажатие включает его (onCube), тогда
 // нажатие на зверька — только onAnimalTap: превращает его App. Зверёк превратился (blocky) — «пуф» из квадратиков.
+// Поляна — середина вольера, слева и справа колонки домиков (SPEC.md, «Поляна и домики»). Кто на поляне, а кто
+// в домике, решает состояние (logic/meadow.ts); здесь — только дорога: зверёк, который стал «на поляне», выходит
+// из двери, а который стал «в домике», идёт к двери и исчезает в ней (transit). Идут по очереди, с интервалом.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
+import { Bell, BELL_AREA, BellBush, BUSH } from '../art/bell';
 import { BedBack, BedFront } from '../art/bed';
 import { POSES, type Pose } from '../art/common';
 import { Cube, PUFF_COLORS } from '../art/cube';
 import { HeartShape } from '../art/heart';
+import { House } from '../art/house';
 import { Lawn } from '../art/lawn';
 import { ART_POINTS, BED, CUBE, bedHeartSpot, poseDrop } from '../art/points';
 import type { BedLook } from '../config/prizes';
-import { speciesGlides, speciesSize } from '../config/species';
+import { findSpecies, speciesGlides, speciesSize, type SpeciesId } from '../config/species';
+import { houseSpecies, onMeadow } from '../logic/meadow';
 import type { BedPrize, CubePrize, Prize, Animal as ZooAnimal } from '../model/types';
 import {
   BED_SPOT,
   bedEntry,
   bedRoute,
   bedWay,
+  bellBush,
+  bellWidth,
+  columnWidth,
   CUBE_SIZE,
   CUBE_SPOT,
+  fieldFor,
   HOME_GAP,
+  houseGate,
+  houseLayout,
   isClear,
   isWayClear,
   layoutAnimals,
@@ -41,6 +53,7 @@ import {
   type Box,
   type Field,
   type Gap,
+  type HouseBox,
   type Point,
   type Spot,
   WALK_REACH,
@@ -104,8 +117,24 @@ const HEART_MS = 3200;
 /** Превращение: сколько квадратиков разлетается и за сколько мс. */
 const PUFF_COUNT = 16;
 const PUFF_MS = 700;
+/**
+ * Через сколько мс после соседа выходит из домика или уходит в него следующий зверёк. Очередь длинная
+ * (много раз нажали на колокольчик) — интервал меньше: вся очередь проходит не дольше, чем за TRANSIT_MAX.
+ */
+const TRANSIT_GAP = 350;
+const TRANSIT_MAX = 7000;
+/** Сколько зверёк появляется из двери или исчезает в ней, мс. */
+const DOOR_MS = 350;
+/** За сколько мс до выхода зверька открывается дверь и сколько остаётся открытой после его появления. */
+const DOOR_LEAD = 300;
+const DOOR_HOLD = 900;
+/** За сколько мс до прихода зверька домой открывается дверь. */
+const DOOR_APPROACH = 600;
+/** Колокольчик: над зверьками, но под ждущим призом. */
+const BELL_Z = WAITING_Z - 1;
 
 export interface EnclosureProps {
+  /** Все зверьки: и на поляне, и в домиках. */
   animals: readonly ZooAnimal[];
   /** Нажатие на зверька. Здоровый ещё и сам подпрыгивает или меняет позу (стоит, лежит, клубочком). */
   onAnimalTap?: (animal: ZooAnimal) => void;
@@ -128,7 +157,22 @@ export interface EnclosureProps {
   cubeId?: string | null;
   /** Куб включили (id) или выключили (null): нажатием на него или мимо зверьков. */
   onCube?: (id: string | null) => void;
+  /** Нажали на домик. */
+  onHouse?: (species: SpeciesId) => void;
+  /** Нажали на колокольчик. Нет — колокольчика нет. */
+  onBell?: () => void;
+  /** Поверх вольера что-то открыто (сцена, таймер, настройки): в домики и из них пойдут, когда закроется. */
+  covered?: boolean;
 }
+
+/** Зверёк идёт из домика на поляну (out) или с поляны в домик (in). start — когда ему идти, мс; null — ещё ждёт очереди. */
+interface Transit {
+  dir: 'out' | 'in';
+  start: number | null;
+}
+
+/** Что зверьку делать с дверью домика: ждать внутри, выходить, уходить домой; null — гуляет. */
+type Phase = 'wait' | 'enter' | 'leave' | null;
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_PRIZES: readonly Prize[] = [];
@@ -192,7 +236,7 @@ function stillThere(stay: Stay, bed: Prize, animal: ZooAnimal | undefined, hidde
 }
 
 export function Enclosure({
-  animals,
+  animals: all,
   onAnimalTap,
   healMode = false,
   hiddenIds = NONE,
@@ -202,7 +246,12 @@ export function Enclosure({
   onPlacePrize,
   cubeId = null,
   onCube,
+  onHouse,
+  onBell,
+  covered = false,
 }: EnclosureProps) {
+  /** Кто сейчас гуляет: раскладка, лежанки и режим прогулки — только про них. */
+  const animals = useMemo(() => all.filter(onMeadow), [all]);
   const ref = useRef<HTMLElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   /** Где стоит или куда идёт каждый зверёк и где стоят лежанки: по этим точкам соседи выбирают, куда пойти. */
@@ -233,7 +282,10 @@ export function Enclosure({
 
   useLayoutEffect(() => {
     const el = ref.current!;
-    const measure = () => setBox((old) => (old && old.w === el.clientWidth && old.h === el.clientHeight ? old : { w: el.clientWidth, h: el.clientHeight }));
+    const measure = () => {
+      const { clientWidth: w, clientHeight: h } = el;
+      setBox((old) => (old && old.w === w && old.h === h ? old : { w, h, side: columnWidth(w), bell: onBell ? bellWidth(w, h) : 0 }));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -256,18 +308,120 @@ export function Enclosure({
         : null,
     [placesKey, bedsKey, cubesKey, box],
   );
-  /** Лежанки и кубы как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
+  /** Лежанки, кубы и колокольчик как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
   // Новый массив — только когда они сдвинулись: иначе каждый зверёк заново заводил бы свою прогулку.
   const prizeSpots = useMemo<Spot[]>(
-    () => (layout ? [...layout.beds.map((b) => ({ ...b, s: BED_SPOT })), ...layout.cubes.map((c) => ({ ...c, s: CUBE_SPOT }))] : []),
-    [layout ? [...layout.beds, ...layout.cubes].map((p) => `${p.x},${p.y}`).join(';') : '', placed.length],
+    () => (layout ? [...layout.beds.map((b) => ({ ...b, s: BED_SPOT })), ...layout.cubes.map((c) => ({ ...c, s: CUBE_SPOT })), ...(layout.bell ? [layout.bell] : [])] : []),
+    [layout ? [...layout.beds, ...layout.cubes].map((p) => `${p.x},${p.y}`).join(';') : '', placed.length, layout?.bell?.x, layout?.bell?.y, layout?.bell?.s],
   );
   /** Ключи в spots — в том же порядке, что prizeSpots. У куба свой: othersOf не принимает его за свою лежанку. */
-  const prizeKeys = [...placed.map((p) => `bed:${p.id}`), ...cubes.map((p) => `cube:${p.id}`)];
+  const prizeKeys = [...placed.map((p) => `bed:${p.id}`), ...cubes.map((p) => `cube:${p.id}`), ...(layout?.bell ? ['bell'] : [])];
   useLayoutEffect(() => {
-    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:')) spots.delete(id);
+    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:') || id === 'bell') spots.delete(id);
     if (prizeSpots.length) prizeKeys.forEach((key, i) => spots.set(key, prizeSpots[i]!));
   }, [prizeSpots, prizeKeys.join(';')]);
+
+  // Домики. Переходы сверяются с состоянием прямо при отрисовке: иначе вышедший мелькнул бы посреди поляны.
+  /** Кто сейчас в пути между домиком и поляной (или ждёт очереди). */
+  const transit = useRef(new Map<string, Transit>()).current;
+  /** Зверьки прошлой отрисовки: по ним видно, кто вышел, а кто ушёл. null — вольер только что открыли, все уже на местах. */
+  const before = useRef<ReadonlyMap<string, ZooAnimal> | null>(null);
+  const seen = useRef<readonly ZooAnimal[] | null>(null);
+  /** Когда начал идти последний в очереди, мс. */
+  const lastStart = useRef(0);
+  const [, setTransitShown] = useState(0);
+  /** Время этой отрисовки: по нему решается, чья очередь пришла. */
+  const drawnAt = Date.now();
+  if (seen.current !== all) {
+    const now = drawnAt;
+    const old = before.current;
+    const fresh: { a: ZooAnimal; was: ZooAnimal; t: Transit }[] = [];
+    if (old) {
+      for (const a of all) {
+        const was = old.get(a.id);
+        if (!was || onMeadow(was) === onMeadow(a)) continue;
+        const going = transit.get(a.id);
+        // Передумали: ещё не вышедший остаётся в домике, идущий домой остаётся на поляне.
+        if (going && going.dir === 'out' && (going.start === null || going.start > now)) transit.delete(a.id);
+        else if (going && going.dir === 'in') transit.delete(a.id);
+        else fresh.push({ a, was, t: { dir: onMeadow(a) ? 'out' : 'in', start: null } });
+      }
+    }
+    // Уходят в том порядке, в каком вышли на поляну, вперемежку с выходящими.
+    const leaving = fresh.filter((f) => f.t.dir === 'in').sort((x, y) => x.was.releasedAt! - y.was.releasedAt!);
+    const coming = fresh.filter((f) => f.t.dir === 'out');
+    for (let i = 0; i < Math.max(leaving.length, coming.length); i++) {
+      for (const f of [coming[i], leaving[i]]) if (f) transit.set(f.a.id, f.t);
+    }
+    before.current = new Map(all.map((a) => [a.id, a]));
+    seen.current = all;
+    for (const id of [...transit.keys()]) if (!before.current.has(id)) transit.delete(id);
+  }
+  // Очередь: каждому — своё время. Пока вольер закрыт сценой, никто не начинает.
+  if (!covered && box) {
+    const waiting = [...transit.values()].filter((t) => t.start === null);
+    const queued = [...transit.values()].filter((t) => t.start !== null && t.start > drawnAt).sort((a, b) => a.start! - b.start!);
+    const line = [...queued, ...waiting];
+    if (waiting.length) {
+      const gap = Math.min(TRANSIT_GAP, TRANSIT_MAX / line.length);
+      let at = queued[0]?.start ?? Math.max(drawnAt + DOOR_LEAD, lastStart.current + gap);
+      for (const t of line) {
+        t.start = at;
+        lastStart.current = at;
+        at += gap;
+      }
+    }
+  }
+  /** Следующему в очереди пора — перерисовать. */
+  useEffect(() => {
+    const starts = [...transit.values()].flatMap((t) => (t.start !== null && t.start > drawnAt ? [t.start] : []));
+    if (!starts.length) return;
+    const timer = setTimeout(() => setTransitShown((n) => n + 1), Math.max(0, Math.min(...starts) - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  });
+  // Двери домиков. Открытая дверь — только на экране: атрибут data-open у кнопки домика.
+  const doors = useRef(new Map<string, { until: number; timer: ReturnType<typeof setTimeout> }>()).current;
+  /** Открыть дверь домика на ms. Уже открыта — закроется, когда пройдёт последний. */
+  const openDoor = useRef((species: string, ms: number) => {
+    const el = ref.current?.querySelector(`.zoo-house[data-species="${species}"]`);
+    if (!el) return;
+    const until = Math.max(doors.get(species)?.until ?? 0, Date.now() + ms);
+    clearTimeout(doors.get(species)?.timer);
+    el.setAttribute('data-open', '');
+    const timer = setTimeout(() => {
+      el.removeAttribute('data-open');
+      doors.delete(species);
+    }, until - Date.now());
+    doors.set(species, { until, timer });
+  }).current;
+  useEffect(() => () => doors.forEach((d) => clearTimeout(d.timer)), []);
+  /** Перед каждым, кто выходит, дверь открывается заранее. */
+  useEffect(() => {
+    const timers = all.flatMap((a) => {
+      const t = transit.get(a.id);
+      if (t?.dir !== 'out' || t.start === null || t.start <= drawnAt) return [];
+      const start = t.start;
+      return [setTimeout(() => openDoor(a.species, start - Date.now() + DOOR_HOLD), Math.max(0, start - DOOR_LEAD - Date.now()))];
+    });
+    return () => timers.forEach(clearTimeout);
+  });
+  const phaseOf = (id: string): Phase => {
+    const t = transit.get(id);
+    if (!t) return null;
+    const started = t.start !== null && t.start <= drawnAt;
+    if (t.dir === 'out') return started ? 'enter' : 'wait';
+    return started ? 'leave' : null;
+  };
+  /** Зверёк дошёл: вышедший — до своего места, ушедший — исчез в двери. */
+  const onTransitDone = useRef((id: string, dir: Transit['dir']) => {
+    if (transit.get(id)?.dir !== dir) return;
+    transit.delete(id);
+    setTransitShown((n) => n + 1);
+  }).current;
+  const houseList = useMemo(() => houseSpecies(all), [all]);
+  const houses = useMemo(() => (box ? houseLayout(houseList.length, box) : []), [houseList.length, box]);
+  /** Место каждого на поляне в раскладке: у уходящих домой его уже нет. */
+  const indexOf = new Map(animals.map((a, i) => [a.id, i]));
 
   // Жильцы лежанок. Одна таблица на все лежанки, чтобы один зверёк не шёл в две сразу.
   /** Лежанка → её жилец (лежит или идёт к ней). */
@@ -313,7 +467,7 @@ export function Enclosure({
       if (now < at) continue;
       const busy = new Set([...stays.values()].map((s) => s.animalId));
       const free = animals.filter(
-        (a) => !a.sick && !hiddenIds.has(a.id) && !busy.has(a.id) && !(chosen?.kind === 'animal' && chosen.id === a.id),
+        (a) => !a.sick && !hiddenIds.has(a.id) && !busy.has(a.id) && !transit.has(a.id) && !(chosen?.kind === 'animal' && chosen.id === a.id),
       );
       // Зовём только того, у кого есть дорога к лежанке в обход соседей: иначе он шёл бы прямо по ним.
       // Не того, кто лежал здесь последним; остальных — в случайном порядке, не больше ROUTE_TRIES проверок дороги.
@@ -375,7 +529,7 @@ export function Enclosure({
    * Включён куб — он выключается, а в режиме прогулки переезжает сюда. Иначе выбран зверёк — туда встанут его лапы; выбрана лежанка — она переезжает сюда.
    */
   const onLawnDown = (e: PointerEvent) => {
-    if (!layout || healMode || (e.target as Element | null)?.closest('.zoo-animal, .zoo-bed, .zoo-cube')) return;
+    if (!layout || healMode || (e.target as Element | null)?.closest('.zoo-animal, .zoo-bed, .zoo-cube, .zoo-house, .zoo-bell')) return;
     const r = ref.current!.getBoundingClientRect();
     const at = { x: e.clientX - r.left, y: e.clientY - r.top };
     const placeHere = (prize: Prize) => {
@@ -409,6 +563,34 @@ export function Enclosure({
   return (
     <section ref={ref} class={classes} aria-label="Вольер" onPointerDown={onLawnDown}>
       <Lawn />
+      {houses.map((house, i) => {
+        const species = houseList[i]!;
+        return (
+          <button
+            key={species}
+            class="zoo-house"
+            data-species={species}
+            type="button"
+            aria-label={`Домик: ${findSpecies(species)?.title}`}
+            style={{ left: `${house.x}px`, top: `${house.y}px`, width: `${house.w}px`, height: `${house.w}px`, zIndex: Math.round(house.door.y) - 1 }}
+            onClick={() => {
+              if (litCube) onCube?.(null);
+              onHouse?.(species);
+            }}
+          >
+            <House species={species} side={house.side} />
+          </button>
+        );
+      })}
+      {box && onBell && (
+        <ZooBell
+          box={box}
+          onPress={() => {
+            if (litCube) onCube?.(null);
+            onBell();
+          }}
+        />
+      )}
       {layout &&
         placed.map((p, i) => (
           <ZooBed
@@ -440,33 +622,94 @@ export function Enclosure({
       )}
       {layout && waiting?.kind === 'cube' && <ZooCube key={waiting.id} at={placeIn(0.5, 0.5, layout.cubeField)} k={k * CUBE_SIZE} z={WAITING_Z} waiting />}
       {layout &&
-        animals.map((a, i) => (
-          <Wanderer
-            key={a.id}
-            animal={a}
-            hidden={hiddenIds.has(a.id)}
-            home={layout.homes[i]!}
-            size={layout.size}
-            scale={speciesSize(a.species)}
-            field={layout.fields[i]!}
-            spots={spots}
-            beds={prizeSpots}
-            bed={bedOf.get(a.id) ?? null}
-            onBedReached={onBedReached}
-            onBedLeft={onBedLeft}
-            onTap={onAnimalTap}
-            commanding={commanding}
-            transforming={litCube !== null}
-            selected={chosen?.kind === 'animal' && chosen.id === a.id}
-            onSelect={() => toggle('animal', a.id)}
-          />
-        ))}
+        // Место в списке есть у каждого, и у сидящих в домиках: иначе Preact переставлял бы соседей в DOM,
+        // когда кто-то приходит или уходит, и их прогулки обрывались бы.
+        all.map((a) => {
+          const i = indexOf.get(a.id);
+          const field = i === undefined ? fieldFor(box!, layout.size * speciesSize(a.species)) : layout.fields[i]!;
+          return (
+            <MaybeWanderer
+              key={a.id}
+              shown={i !== undefined || transit.has(a.id)}
+              phase={phaseOf(a.id)}
+              house={houses[houseList.indexOf(a.species)]!}
+              onTransitDone={onTransitDone}
+              openDoor={openDoor}
+              animal={a}
+              hidden={hiddenIds.has(a.id)}
+              home={i === undefined ? placeIn(a.x, a.y, field) : layout.homes[i]!}
+              size={layout.size}
+              scale={speciesSize(a.species)}
+              field={field}
+              spots={spots}
+              beds={prizeSpots}
+              bed={bedOf.get(a.id) ?? null}
+              onBedReached={onBedReached}
+              onBedLeft={onBedLeft}
+              onTap={onAnimalTap}
+              commanding={commanding}
+              transforming={litCube !== null}
+              selected={chosen?.kind === 'animal' && chosen.id === a.id}
+              onSelect={() => toggle('animal', a.id)}
+            />
+          );
+        })}
     </section>
+  );
+}
+
+/** Зверёк, а если он сидит в домике — пустое место в списке. */
+function MaybeWanderer({ shown, ...props }: WandererProps & { shown: boolean }) {
+  return shown ? <Wanderer {...props} /> : null;
+}
+
+/** Колокольчик внизу поляны: качается от каждого нажатия. */
+function ZooBell({ box, onPress }: { box: Box; onPress: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const bush = bellBush(box);
+  const u = bush.w / BUSH.w;
+  const press = () => {
+    ref.current?.querySelector('.zoo-bell-swing')?.animate(
+      [0, 24, -20, 15, -10, 5, 0].map((deg) => ({ transform: `rotate(${deg}deg)` })),
+      { duration: 1100, easing: 'ease-in-out' },
+    );
+    onPress();
+  };
+  return (
+    <>
+      <div class="zoo-bush" style={{ left: `${bush.x}px`, top: `${bush.y}px`, width: `${bush.w}px`, height: `${bush.h}px`, zIndex: Math.round(bush.base) }}>
+        <BellBush />
+      </div>
+      <button
+        ref={ref}
+        class="zoo-bell"
+        type="button"
+        aria-label="Колокольчик"
+        style={{
+          left: `${bush.x + BELL_AREA.x * u}px`,
+          top: `${bush.y + BELL_AREA.y * u}px`,
+          width: `${BELL_AREA.w * u}px`,
+          height: `${BELL_AREA.h * u}px`,
+          zIndex: BELL_Z,
+        }}
+        onClick={press}
+      >
+        <Bell />
+      </button>
+    </>
   );
 }
 
 interface WandererProps {
   animal: ZooAnimal;
+  /** Дорога из домика или в домик. */
+  phase: Phase;
+  /** Домик его вида. */
+  house: HouseBox;
+  /** Вышел из домика и дошёл до своего места (out) или зашёл в домик (in). */
+  onTransitDone: (animalId: string, dir: 'out' | 'in') => void;
+  /** Открыть дверь домика этого вида на столько мс. */
+  openDoor: (species: string, ms: number) => void;
   hidden: boolean;
   /** Откуда зверёк начинает гулять. Дальше он ходит где угодно; сюда — если рядом нет свободного места. */
   home: Point;
@@ -503,6 +746,10 @@ interface WandererProps {
  */
 function Wanderer({
   animal,
+  phase,
+  house,
+  onTransitDone,
+  openDoor,
   hidden,
   home,
   size,
@@ -520,12 +767,13 @@ function Wanderer({
   onSelect,
 }: WandererProps) {
   const { sick } = animal;
-  const [pos, setPos] = useState<Point>(home);
+  /** Открыли приложение — стоит дома (home); выходит из домика — в двери. */
+  const [pos, setPos] = useState<Point>(phase ? house.door : home);
   const [duration, setDuration] = useState(0);
   const [walking, setWalking] = useState(false);
   // Зверьки нарисованы мордочкой чуть влево; right — отражён.
   const [right, setRight] = useState(() => Math.random() < 0.5);
-  const posRef = useRef(home);
+  const posRef = useRef(pos);
   const walkEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const boxRef = useRef<HTMLDivElement>(null);
   const hopRef = useRef<HTMLDivElement>(null);
@@ -546,6 +794,13 @@ function Wanderer({
    * и когда дойдёт, мс. null — не идёт и не лежит.
    */
   const bedTrip = useRef<{ key: string; bed: Point; z: number; at: number } | null>(null);
+  /** Последняя лежанка, к которой он шёл: точка на подушке. Нужна тому, кто вылезает из неё и сразу уходит домой. */
+  const lastBed = useRef<Point | null>(null);
+  /** Когда вышедший из домика дойдёт до своего места, мс; null — ещё не вышел. */
+  const enterUntil = useRef<number | null>(null);
+  /** Дорога домой: к какой двери и когда дойдёт, мс; null — не идёт домой. */
+  const homeTrip = useRef<{ key: string; at: number } | null>(null);
+  const vanish = useRef<Animation | undefined>(undefined);
   /** Следующий отрезок дороги из нескольких (goPath). */
   const pathTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** Сколько точек занятой дороги лежит в spots (ключи «id~0», «id~1»…) и когда их убрать. */
@@ -766,6 +1021,80 @@ function Wanderer({
       next = setTimeout(step, (busy + (tight && !busy ? 1 : STROLL_PAUSE_MIN + Math.random() * STROLL_PAUSE_EXTRA) * slow) * 1000);
     };
 
+    /** Соседи, которые стоят или куда-то идут, без занятых ими дорог: в двери идут по очереди, чужая дорога не мешает. */
+    const neighbours = (ownBed: Point | null) => othersOf(new Map([...spots].filter(([id]) => !id.includes(WAY_MARK))), animal.id, ownBed);
+    const gate = houseGate(house, field);
+
+    if (phase === 'wait') {
+      // Ждёт очереди внутри домика.
+      posRef.current = house.door;
+      setDuration(0);
+      setPos(house.door);
+      return;
+    }
+
+    if (phase === 'enter') {
+      // Выходит из двери на край поляны, оттуда — на своё место в обход соседей (занято — рядом с ним).
+      if (enterUntil.current === null) {
+        hopRef.current?.animate(
+          [
+            { opacity: 0, transform: 'scale(0.4)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ],
+          { duration: DOOR_MS, easing: 'ease-out' },
+        );
+        const others = neighbours(null);
+        const free = (p: Point) => isClear(p, others, size, WALK_GAP, scale);
+        const target = free(home) ? home : (walkTarget(home, reach, field, Math.random, free) ?? home);
+        const way = wayAround(gate, target, others, null, size, scale, bedLift, field) ?? [target];
+        enterUntil.current = Date.now() + goPath([gate, ...way], SENT_FASTER, undefined, true) * 1000;
+      }
+      next = setTimeout(() => onTransitDone(animal.id, 'out'), Math.max(0, enterUntil.current - Date.now()));
+      return () => clearTimeout(next);
+    }
+
+    if (phase === 'leave') {
+      // Уходит домой: в обход соседей к краю поляны напротив двери, потом в дверь. Лежал в лежанке — сначала вылезает
+      // через задний бортик.
+      const key = `${house.door.x},${house.door.y},${size}`;
+      if (homeTrip.current?.key !== key) {
+        const ownBed = betweenRef.current !== null ? lastBed.current : null;
+        const z = betweenRef.current;
+        const released = bedTrip.current !== null;
+        bedTrip.current = null;
+        inBedRef.current = false;
+        setInBed(false);
+        const climb = ownBed ? [bedEntry(ownBed, size, bedLift)] : [];
+        stopHere();
+        const from = climb[0] ?? posRef.current;
+        const way = wayAround(from, gate, neighbours(ownBed), ownBed, size, scale, bedLift, field) ?? [gate];
+        const sec = goPath([...climb, ...way, house.door], SENT_FASTER, (i) => setBetween(ownBed && i === 0 ? z : null), true);
+        homeTrip.current = { key, at: Date.now() + sec * 1000 };
+        if (released) onBedLeft(animal.id);
+      }
+      const left = homeTrip.current!.at - Date.now();
+      const door = setTimeout(() => openDoor(animal.species, DOOR_APPROACH + DOOR_MS), Math.max(0, left - DOOR_APPROACH));
+      next = setTimeout(() => {
+        vanish.current = hopRef.current?.animate(
+          [
+            { opacity: 1, transform: 'scale(1)' },
+            { opacity: 0, transform: 'scale(0.4)' },
+          ],
+          { duration: DOOR_MS, easing: 'ease-in', fill: 'forwards' },
+        );
+        next = setTimeout(() => onTransitDone(animal.id, 'in'), DOOR_MS);
+      }, Math.max(0, left));
+      return () => {
+        clearTimeout(door);
+        clearTimeout(next);
+      };
+    }
+
+    // Шёл домой, но его снова выпустили: останавливается и гуляет дальше.
+    const turnedBack = homeTrip.current !== null;
+    homeTrip.current = null;
+    if (turnedBack) vanish.current?.cancel();
+
     const sent = place !== placeRef.current;
     placeRef.current = place;
 
@@ -794,6 +1123,7 @@ function Wanderer({
         }
         const last = way.length - 1;
         const sec = goPath(way, 1, (i) => setBetween(i === last ? z : null), true);
+        lastBed.current = { x: bed.x, y: bed.y };
         bedTrip.current = { key, bed: { x: bed.x, y: bed.y }, z, at: Date.now() + sec * 1000 };
       }
       if (inBedRef.current) return;
@@ -831,6 +1161,7 @@ function Wanderer({
     }
     const p = posRef.current;
     const lost =
+      turnedBack ||
       p.x < field.left || p.x > field.right || p.y < field.top || p.y > field.bottom || !isClear(p, beds, size, WALK_GAP, scale);
     // Отвели — ровно туда, куда нажала Майя; дом — место, отодвинутое от лежанок, кубов и чужих домов.
     const wanted = placeIn(animal.x, animal.y, field);
@@ -875,7 +1206,7 @@ function Wanderer({
     // Разброс — на всю паузу: иначе, когда открыли приложение или пришёл новый зверёк, все пошли бы разом.
     next = setTimeout(step, (first + Math.random() * (STROLL_PAUSE_MIN + STROLL_PAUSE_EXTRA) * slow) * 1000);
     return () => clearTimeout(next);
-  }, [home.x, home.y, size, scale, sick, field.left, field.right, field.top, field.bottom, place, beds, bed?.x, bed?.y]);
+  }, [home.x, home.y, size, scale, sick, field.left, field.right, field.top, field.bottom, place, beds, bed?.x, bed?.y, phase, house.door.x, house.door.y]);
 
   // Лежит в лежанке — над головой всплывает сердечко, потом ещё одно время от времени.
   useEffect(() => {
@@ -913,7 +1244,7 @@ function Wanderer({
       addHeart();
       return;
     }
-    if (commanding || bed || betweenRef.current !== null || Math.random() < 0.5) {
+    if (commanding || bed || phase || betweenRef.current !== null || Math.random() < 0.5) {
       hopRef.current?.animate(
         [
           { transform: 'translateY(0) scale(1, 1)' },
@@ -954,7 +1285,7 @@ function Wanderer({
   return (
     <div
       ref={boxRef}
-      class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}${selected ? ' zoo-selected' : ''}`}
+      class={`zoo-animal${sick ? ' zoo-sick' : ''}${hidden ? ' zoo-hidden' : ''}${selected ? ' zoo-selected' : ''}${phase === 'wait' ? ' zoo-hidden' : ''}`}
       style={{
         width: `${side}px`,
         height: `${side}px`,

@@ -7,6 +7,7 @@ import { findColoring, findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig,
 import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
+import { bringOut, trimMeadow } from './meadow';
 import { pickFrom, pickWeighted, type Rng } from './rng';
 
 /** Действие нарушает правила. code — для интерфейса, message — для консоли. */
@@ -34,6 +35,7 @@ export function timerEndsAt(timer: ActiveTimer): number {
  * Каждое невыполненное ежедневное задание за каждый день делает больным одного случайного
  * здорового зверька; если здоровых нет — запись с animalId = null. Выходной задания
  * (TaskConfig.daysOff) пропуском не считается.
+ * Заболевшие в домиках выходят на поляну (logic/meadow.ts).
  * Повторный вызов ничего не меняет: обработанные дни запоминаются в lastProcessedDay.
  *
  * Если таймер уже закончился, но ещё не засчитан, день его окончания и следующие дни ждут:
@@ -69,7 +71,8 @@ export function processMissedDays(state: ZooState, now: number, rng: Rng): ZooSt
     }
   }
 
-  return { ...state, lastProcessedDay: last, animals, sicknessEvents: [...state.sicknessEvents, ...events] };
+  const housedSick = new Set(animals.filter((a) => a.sick && a.releasedAt === null).map((a) => a.id));
+  return { ...state, lastProcessedDay: last, animals: bringOut(animals, housedSick, now), sicknessEvents: [...state.sicknessEvents, ...events] };
 }
 
 /** Можно ли выполнить задание сейчас: ежедневное — один раз за день, остальные — без ограничений. */
@@ -119,7 +122,7 @@ interface Given {
 
 /**
  * Записывает выполнение задания за день day и выдаёт награду: medicine — лекарство, иначе новый зверёк
- * (с ним — режим прогулки и приз, если положены). Пропуски и то, можно ли выполнить задание, проверяет вызывающий.
+ * (с ним — режим прогулки и приз, если положены). Новый зверёк сразу на поляне, лишний по лимиту уходит в домик. Пропуски и то, можно ли выполнить задание, проверяет вызывающий.
  */
 function giveReward(s: ZooState, task: TaskConfig & { id: TaskId }, day: DayKey, now: number, rng: Rng, medicine: boolean): Given {
   let reward: Reward;
@@ -135,7 +138,7 @@ function giveReward(s: ZooState, task: TaskConfig & { id: TaskId }, day: DayKey,
     if (look) nextAnimal = null;
     const animal = newAnimal(s, now, rng, task.rewardSpecies, look);
     reward = { kind: 'animal', animalId: animal.id };
-    animals = [...animals, animal];
+    animals = trimMeadow([...animals, animal], now, new Set([animal.id]));
   }
 
   const completion: Completion = {
@@ -363,7 +366,10 @@ export function orderNextAnimal(state: ZooState, look: AnimalLook | null): ZooSt
   return { ...state, nextAnimal: look && { species: look.species, coloring: look.coloring } };
 }
 
-/** Лечение: тратит одно лекарство, зверёк выздоравливает. */
+/**
+ * Лечение: тратит одно лекарство, зверёк выздоравливает и остаётся на поляне. Если из-за больных на поляне
+ * больше зверьков, чем можно, лишние здоровые уходят в домики.
+ */
 export function healAnimal(state: ZooState, animalId: string, now: number): ZooState {
   const index = state.animals.findIndex((a) => a.id === animalId);
   const animal = state.animals[index];
@@ -375,7 +381,7 @@ export function healAnimal(state: ZooState, animalId: string, now: number): ZooS
   animals[index] = { ...animal, sick: false, sickSince: null };
   return {
     ...state,
-    animals,
+    animals: trimMeadow(animals, now, new Set([animalId])),
     medicines: state.medicines - 1,
     healEvents: [...state.healEvents, { animalId, healedAt: now }],
   };
@@ -444,6 +450,8 @@ function newAnimal(state: ZooState, now: number, rng: Rng, onlySpecies: SpeciesI
     x: rng(),
     y: rng(),
     blocky: false,
+    releasedAt: now,
+    housedAt: null,
   };
 }
 

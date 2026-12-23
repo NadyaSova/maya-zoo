@@ -3,6 +3,7 @@ import { createRng } from '../logic/rng';
 import { BED, CUBE } from '../art/points';
 import {
   animalSize,
+  bellWidth,
   BED_SPOT,
   BED_ENTRY_Y,
   bedEntry,
@@ -13,11 +14,14 @@ import {
   bedWay,
   bedField,
   bottomMargin,
+  columnWidth,
   CUBE_SIZE,
   CUBE_SPOT,
   cubeField,
   fieldFor,
   HOME_GAP,
+  houseGate,
+  houseLayout,
   isClear,
   isWayClear,
   layoutAnimals,
@@ -460,5 +464,70 @@ describe('волшебный куб в вольере', () => {
     const places = randomPlaces(40, 3);
     expect(layoutAnimals(places, BOX, [], [])).toEqual(layoutAnimals(places, BOX));
     expect(layoutAnimals(places, BOX, [], [{ x: 0.1, y: 0.1 }]).size).toBeLessThanOrEqual(layoutAnimals(places, BOX).size);
+  });
+});
+
+describe('домики и колокольчик', () => {
+  // Вольер (экран без панели заданий) на разных экранах, и книжных тоже.
+  const SCREENS: Box[] = [
+    [1011, 681],
+    [1075, 800],
+    [806, 560],
+    [541, 1204],
+    [660, 1280],
+  ].map(([w, h]) => ({ w: w!, h: h!, side: columnWidth(w!), bell: bellWidth(w!, h!) }));
+
+  it.each(SCREENS)('$w×$h: зверьки, лежанки и куб — только на поляне и не под кустом с колокольчиком', (box) => {
+    const side = box.side!;
+    for (const seed of [1, 2, 3]) {
+      const places = randomPlaces(20, seed).map((p, i) => ({ ...p, scale: [1, 1.2, 1.5][i % 3]! }));
+      const l = layoutAnimals(places, box, [{ x: 0.5, y: 0 }, { x: 0, y: 1 }], [{ x: 1, y: 0.5 }]);
+      const k = l.size / 200;
+      l.homes.forEach((p, i) => {
+        const half = (l.size * places[i]!.scale) / 2;
+        expect(p.x - half).toBeGreaterThanOrEqual(side - 1e-6);
+        expect(p.x + half).toBeLessThanOrEqual(box.w - side + 1e-6);
+      });
+      for (const b of l.beds) {
+        expect(b.x + BED.left * k).toBeGreaterThanOrEqual(side - 1e-6);
+        expect(b.x + BED.right * k).toBeLessThanOrEqual(box.w - side + 1e-6);
+      }
+      // Лежанку ставили прямо под куст с колокольчиком — она отошла.
+      expect(isClear(l.beds[0]!, [l.bell!], l.size * 0.9, HOME_GAP, BED_SPOT)).toBe(true);
+    }
+  });
+
+  it.each(SCREENS)('$w×$h: домики поровну слева и справа, в своих колонках, друг на друга не налезают', (box) => {
+    for (const n of [1, 5, 6, 9]) {
+      const houses = houseLayout(n, box);
+      expect(houses.filter((x) => x.side === 'left')).toHaveLength(Math.ceil(n / 2));
+      houses.forEach((a, i) => {
+        expect(a.x).toBeGreaterThanOrEqual(a.side === 'left' ? 0 : box.w - box.side!);
+        expect(a.x + a.w).toBeLessThanOrEqual(a.side === 'left' ? box.side! : box.w);
+        expect(a.y).toBeGreaterThanOrEqual(0);
+        expect(a.y + a.w).toBeLessThanOrEqual(box.h);
+        const below = houses[i + 2];
+        if (below) expect(below.y).toBeGreaterThanOrEqual(a.y + a.w - 1e-6);
+      });
+    }
+  });
+
+  it('новый домик не сдвигает старые, пока их не больше шести; край поляны — напротив двери', () => {
+    const box = SCREENS[0]!;
+    expect(houseLayout(6, box).slice(0, 3)).toEqual(houseLayout(3, box));
+    const f = fieldFor(box, 100);
+    for (const house of houseLayout(6, box)) {
+      const gate = houseGate(house, f);
+      expect(inField(gate, f)).toBe(true);
+      expect(gate.x).toBe(house.side === 'left' ? f.left : f.right);
+    }
+  });
+
+  it('дорога к краю поляны обходит соседей и без лежанки', () => {
+    const f = fieldFor(BOX, 100);
+    const wall = [{ x: 480, y: 400, s: 1 }];
+    const way = wayAround({ x: 300, y: 400 }, { x: 700, y: 400 }, wall, null, 100, 1, 5, f)!;
+    expect(way.length).toBeGreaterThan(1);
+    expect(way.at(-1)).toEqual({ x: 700, y: 400 });
   });
 });

@@ -264,6 +264,110 @@ body {
   }
 }
 
+/* Домик вида (Enclosure.tsx, src/art/house.tsx) и колокольчик (src/art/bell.tsx) */
+.zoo-house,
+.zoo-bell {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transform-origin: 50% 95%;
+  transition: transform 0.12s;
+}
+
+.zoo-house:active,
+.zoo-bell:active {
+  transform: scale(0.95);
+}
+
+.zoo-house svg,
+.zoo-bell svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Куст, на ветке которого висит колокольчик: украшение, нажатия не ловит */
+.zoo-bush {
+  position: absolute;
+  pointer-events: none;
+}
+
+.zoo-bush svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.zoo-bell {
+  transform-origin: 50% 8%;
+}
+
+.zoo-bell-swing {
+  transform-origin: 44px 6px; /* верх цепочки на ветке */
+}
+
+.zoo-house-door {
+  transform-origin: 56px 190px; /* петли, порог */
+  transition: transform 0.25s ease-in-out;
+}
+
+/* Зверёк выходит или заходит (openDoor в Enclosure.tsx) */
+.zoo-house[data-open] .zoo-house-door {
+  transform: skewY(12deg) scaleX(0.28);
+}
+
+/* Окно домика (src/ui/HouseDialog.tsx): рамка и крестик — как у .poses */
+.poses.house-dialog {
+  /* Пять раскрасок (больше у вида нет) — в один ряд; на узком экране — крупнее и в два ряда */
+  --pose-w: min(220px, 32cqh, max(17cqw, min(28cqw, 22cqh)));
+  min-width: min(420px, 90cqw);
+}
+
+.house-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(8px, 1.4cqw, 16px);
+}
+
+.house-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--pose-w);
+  min-width: 120px;
+  padding: 0 0 10px;
+  border: 4px solid var(--btn-border);
+  border-radius: 24px;
+  background: var(--btn-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 5px 0 var(--btn-border);
+}
+
+.house-card:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--btn-border);
+}
+
+.house-count {
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.house-empty {
+  margin: 0;
+  padding: 40px 20px;
+  font-size: 40px;
+  font-weight: 700;
+  text-align: center;
+}
+
 /* Переваливается на ходу; больной — медленно */
 .zoo-walk {
   animation: zoo-waddle 0.32s ease-in-out infinite alternate;
@@ -606,6 +710,8 @@ body {
 
 .heal-mode .zoo-animal:not(.zoo-sick),
 .heal-mode .zoo-bed,
+.heal-mode .zoo-house,
+.heal-mode .zoo-bell,
 .heal-mode .zoo-cube {
   opacity: 0.45;
 }

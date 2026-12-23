@@ -4,6 +4,9 @@
 import { isBedLook, isPrizeKind } from '../config/prizes';
 import { findColoring, isSpeciesId } from '../config/species';
 import { isTaskId } from '../config/tasks';
+import * as clock from '../logic/clock';
+import { settleAnimals } from '../logic/meadow';
+import type { Rng } from '../logic/rng';
 import { STATE_VERSION } from '../model/state';
 import type {
   ActiveTimer,
@@ -41,7 +44,7 @@ const NEWER = 'Данные сделаны в более новой версии
 type Raw = Record<string, unknown>;
 
 /** Переходы между форматами: ключ — версия, функция переводит состояние в следующую версию. */
-const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
+const MIGRATIONS: Record<number, (s: Raw, now: number, rng: Rng) => Raw> = {
   // 2: отмена награды за задание без таймера — история отмен.
   1: (s) => ({ ...s, version: 2, undoEvents: [] }),
   // 3: режим прогулки. Зоопарк, который уже был, получает разовый подарок: режим включит следующий новый зверёк.
@@ -54,9 +57,12 @@ const MIGRATIONS: Record<number, (s: Raw) => Raw> = {
   5: (s) => ({ ...s, version: 6, prizes: Array.isArray(s.prizes) ? s.prizes.map((p) => (isObject(p) ? { ...p, look: 'royal' } : p)) : s.prizes }),
   // 7: волшебный куб. Все зверьки, которые уже были, — обычные.
   6: (s) => ({ ...s, version: 7, animals: Array.isArray(s.animals) ? s.animals.map((a) => (isObject(a) ? { ...a, blocky: false } : a)) : s.animals }),
+  // 8: домики. Больные — на поляну, свободные места — случайным здоровым, остальные — в домики.
+  7: (s, now, rng) => ({ ...s, version: 8, animals: Array.isArray(s.animals) && s.animals.every(isObject) ? settleAnimals(s.animals, now, rng) : s.animals }),
 };
 
-export function migrate(raw: unknown): ZooState {
+/** now и rng нужны переходу на формат 8: кто из зверьков останется на поляне — случайно. */
+export function migrate(raw: unknown, now: number = clock.now(), rng: Rng = Math.random): ZooState {
   if (!isObject(raw)) fail('не объект');
   let s = raw;
   if (typeof s.version !== 'number' || !Number.isInteger(s.version) || s.version < 1) fail('нет номера версии');
@@ -65,7 +71,7 @@ export function migrate(raw: unknown): ZooState {
   while (version < STATE_VERSION) {
     const step = MIGRATIONS[version];
     if (!step) fail(`нет перехода с версии ${version}`);
-    s = step(s);
+    s = step(s, now, rng);
     version = s.version as number;
   }
   return checkState(s);
@@ -148,6 +154,8 @@ function checkAnimal(v: Raw, where: string): Animal {
   if (v.sick ? !isDay(v.sickSince) : v.sickSince !== null) fail(`${where}.sickSince`);
   if (!isUnit(v.x) || !isUnit(v.y)) fail(`${where}: x, y вне 0..1`);
   if (typeof v.blocky !== 'boolean') fail(`${where}.blocky`);
+  if (v.releasedAt === null ? !isTime(v.housedAt) : !isTime(v.releasedAt) || v.housedAt !== null) fail(`${where}: releasedAt, housedAt`);
+  if (v.sick && v.releasedAt === null) fail(`${where}: больной в домике`);
   return {
     id: v.id,
     species: v.species,
@@ -158,6 +166,8 @@ function checkAnimal(v: Raw, where: string): Animal {
     x: v.x,
     y: v.y,
     blocky: v.blocky,
+    releasedAt: v.releasedAt as number | null,
+    housedAt: v.housedAt as number | null,
   };
 }
 

@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createInitialState, STATE_VERSION } from '../model/state';
+import { createRng } from '../logic/rng';
+import { MEADOW_LIMIT, onMeadow } from '../logic/meadow';
 import type { ZooState } from '../model/types';
 import { BackupError, backupFileName, exportState, importState, validateImport } from './backup';
 import { openZooDb } from './db';
@@ -19,8 +21,8 @@ function filledState(): ZooState {
     ...createInitialState(NOW),
     lastProcessedDay: '2026-12-03',
     animals: [
-      { id: 'a1', species: 'hamster', coloring: 'ginger', createdAt: NOW, sick: false, sickSince: null, x: 0.2, y: 0.5, blocky: false },
-      { id: 'a2', species: 'hamster', coloring: 'gray-triangle', createdAt: NOW + 1, sick: true, sickSince: '2026-12-02', x: 1, y: 0, blocky: true },
+      { id: 'a1', species: 'hamster', coloring: 'ginger', createdAt: NOW, sick: false, sickSince: null, x: 0.2, y: 0.5, blocky: false, releasedAt: null, housedAt: NOW + 5 },
+      { id: 'a2', species: 'hamster', coloring: 'gray-triangle', createdAt: NOW + 1, sick: true, sickSince: '2026-12-02', x: 1, y: 0, blocky: true, releasedAt: NOW + 1, housedAt: null },
     ],
     medicines: 1,
     completions: [
@@ -51,12 +53,12 @@ function filledState(): ZooState {
   };
 }
 
-/** То же состояние до волшебного куба (форматы 1–6): куба нет, все зверьки обычные. plain — оно же в нынешнем формате. */
+/** То же состояние до волшебного куба (форматы 1–6): куба нет, все зверьки обычные, и все на поляне: домиков нет. plain — оно же в нынешнем формате. */
 function beforeCube() {
   const filled = filledState();
   const prizes = filled.prizes.filter((p) => p.kind === 'bed');
-  const plain: ZooState = { ...filled, prizes, animals: filled.animals.map((a) => ({ ...a, blocky: false })) };
-  return { plain, old: { ...plain, animals: filled.animals.map(({ blocky: _, ...a }) => a) } };
+  const plain: ZooState = { ...filled, prizes, animals: filled.animals.map((a) => ({ ...a, blocky: false, releasedAt: NOW, housedAt: null })) };
+  return { plain, old: { ...plain, animals: filled.animals.map(({ blocky: _, releasedAt: _r, housedAt: _h, ...a }) => a) } };
 }
 
 describe('начальное состояние', () => {
@@ -195,33 +197,74 @@ describe('проверка состояния', () => {
 
   it('формат 1 (до отмены наград) переводится в 4: история отмен пустая, режима прогулки нет, подарок есть', () => {
     const { undoEvents: _, walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v1 } = { ...beforeCube().old, version: 1 };
-    expect(migrate(v1)).toEqual({ ...beforeCube().plain, undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
+    expect(migrate(v1, NOW)).toEqual({ ...beforeCube().plain, undoEvents: [], walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 2 (до режима прогулки) переводится в 4: режима нет, следующий зверёк его включит', () => {
     const { walkMode: _w, walkBonus: _b, nextAnimal: _n, prizes: _p, ...v2 } = { ...beforeCube().old, version: 2 };
-    expect(migrate(v2)).toEqual({ ...beforeCube().plain, walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
+    expect(migrate(v2, NOW)).toEqual({ ...beforeCube().plain, walkMode: null, walkBonus: true, nextAnimal: null, prizes: [] });
   });
 
   it('формат 3 (до возврата отменённого зверька) переводится в 4: следующий зверёк случайный', () => {
     const { nextAnimal: _n, prizes: _p, ...v3 } = { ...beforeCube().old, version: 3 };
-    expect(migrate(v3)).toEqual({ ...beforeCube().plain, nextAnimal: null, prizes: [] });
+    expect(migrate(v3, NOW)).toEqual({ ...beforeCube().plain, nextAnimal: null, prizes: [] });
   });
 
   it('формат 4 (до призов) переводится в 5: призов нет', () => {
     const { prizes: _p, ...v4 } = { ...beforeCube().old, version: 4 };
-    expect(migrate(v4)).toEqual({ ...beforeCube().plain, prizes: [] });
+    expect(migrate(v4, NOW)).toEqual({ ...beforeCube().plain, prizes: [] });
   });
 
   it('формат 5 (до клубничной лежанки) переводится в 6: все лежанки королевские', () => {
     const { plain, old } = beforeCube();
     const v5 = { ...old, version: 5, prizes: old.prizes.map(({ look: _l, ...p }) => p) };
-    expect(migrate(v5)).toEqual({ ...plain, prizes: plain.prizes.map((p) => ({ ...p, look: 'royal' })) });
+    expect(migrate(v5, NOW)).toEqual({ ...plain, prizes: plain.prizes.map((p) => ({ ...p, look: 'royal' })) });
   });
 
   it('формат 6 (до волшебного куба) переводится в 7: все зверьки обычные, лежанки те же', () => {
     const { plain, old } = beforeCube();
-    expect(migrate({ ...old, version: 6 })).toEqual(plain);
+    expect(migrate({ ...old, version: 6 }, NOW)).toEqual(plain);
+  });
+
+  /** Зоопарк формата 7: healthy здоровых и sick больных, без полей домиков. */
+  function version7(healthy: number, sick: number) {
+    const animals = Array.from({ length: healthy + sick }, (_, i) => ({
+      ...{ id: `z${i}`, species: 'cat', coloring: 'black', createdAt: NOW, x: 0.5, y: 0.5, blocky: false },
+      ...(i < healthy ? { sick: false, sickSince: null } : { sick: true, sickSince: '2026-12-01' }),
+    }));
+    return { ...createInitialState(NOW), version: 7, animals };
+  }
+
+  it('формат 7 (до домиков) переводится в 8: больные на поляне, до 20 — случайные здоровые, остальные в домиках', () => {
+    const s = migrate(version7(44, 6), NOW, createRng(1));
+    expect(s.animals).toHaveLength(50);
+    expect(s.animals.filter(onMeadow)).toHaveLength(MEADOW_LIMIT);
+    expect(s.animals.filter((a) => a.sick).every(onMeadow)).toBe(true);
+    expect(migrate(s)).toEqual(s);
+    const ids = (seed: number) => migrate(version7(44, 6), NOW, createRng(seed)).animals.filter(onMeadow).map((a) => a.id);
+    expect(ids(1)).toEqual(ids(1));
+    expect(ids(1)).not.toEqual(ids(2));
+  });
+
+  it('формат 7, больных больше 20: все больные на поляне, здоровые в домиках; мало зверьков — все на поляне', () => {
+    const s = migrate(version7(5, 23), NOW, createRng(1));
+    expect(s.animals.filter(onMeadow)).toHaveLength(23);
+    expect(s.animals.filter((a) => !a.sick).some(onMeadow)).toBe(false);
+    expect(migrate(version7(8, 2), NOW).animals.every(onMeadow)).toBe(true);
+  });
+
+  it('старая копия (формат 7) загружается и расселяется так же', () => {
+    const s = importState(JSON.stringify({ app: 'maya-zoo', exportedAt: new Date(NOW).toISOString(), state: version7(47, 3) }));
+    expect(s.version).toBe(STATE_VERSION);
+    expect(s.animals.filter(onMeadow)).toHaveLength(MEADOW_LIMIT);
+  });
+
+  it('зверёк и на поляне, и в домике, или нигде, или больной в домике — отклоняется', () => {
+    const [a1, a2] = filledState().animals;
+    expect(broken({ animals: [{ ...a1, releasedAt: NOW }] })).toThrow(StateError);
+    expect(broken({ animals: [{ ...a1, housedAt: null }] })).toThrow(StateError);
+    expect(broken({ animals: [{ ...a1, housedAt: undefined }] })).toThrow(StateError);
+    expect(broken({ animals: [{ ...a2, releasedAt: null, housedAt: NOW }] })).toThrow(StateError);
   });
 
   it('приз с неверными полями отклоняется', () => {

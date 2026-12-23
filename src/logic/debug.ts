@@ -5,10 +5,11 @@
 import type { PrizeKind } from '../config/prizes';
 import type { Animal, Prize, ZooState } from '../model/types';
 import { dayKey } from './days';
+import { bringOut, trimMeadow } from './meadow';
 import { pickFrom, type Rng } from './rng';
 import { allowedSpecies, newPrize, rollColoring, WALK_MODE_MS } from './rules';
 
-/** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies, rollColoring), случайное место. */
+/** Добавляет n здоровых зверьков: вид по тем же правилам, что и награда (allowedSpecies, rollColoring), случайное место. Лишние по лимиту поляны уходят в домики. */
 export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng): ZooState {
   checkCount(n);
   const taken = new Set(state.animals.map((a) => a.id));
@@ -30,12 +31,14 @@ export function addTestAnimals(state: ZooState, n: number, now: number, rng: Rng
       x: rng(),
       y: rng(),
       blocky: false,
+      releasedAt: now,
+      housedAt: null,
     });
   }
-  return { ...state, animals: [...state.animals, ...added] };
+  return { ...state, animals: trimMeadow([...state.animals, ...added], now) };
 }
 
-/** Делает больными n случайных здоровых зверьков (сколько есть, если здоровых меньше). */
+/** Делает больными n случайных здоровых зверьков (сколько есть, если здоровых меньше). Кто был в домике, выходит. */
 export function makeSick(state: ZooState, n: number, now: number, rng: Rng): ZooState {
   checkCount(n);
   const today = dayKey(now);
@@ -46,7 +49,8 @@ export function makeSick(state: ZooState, n: number, now: number, rng: Rng): Zoo
     const i = pickFrom(healthy, rng);
     animals[i] = { ...animals[i]!, sick: true, sickSince: today };
   }
-  return { ...state, animals };
+  const housed = new Set(animals.filter((a) => a.sick && a.releasedAt === null).map((a) => a.id));
+  return { ...state, animals: bringOut(animals, housed, now) };
 }
 
 /**

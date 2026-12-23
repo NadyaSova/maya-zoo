@@ -21,6 +21,13 @@ export interface Animal {
   y: number;
   /** Кубический: превращён волшебным кубом (SPEC.md, «Волшебный куб»), рисуется квадратиками. */
   blocky: boolean;
+  /**
+   * Когда вышел на поляну; null — сидит в домике (SPEC.md, «Поляна и домики», src/logic/meadow.ts).
+   * Заполнено ровно одно из двух: releasedAt или housedAt. Больной всегда на поляне.
+   */
+  releasedAt: number | null;
+  /** Когда зашёл в домик; null — на поляне. */
+  housedAt: number | null;
 }
 
 export type Reward = { kind: 'animal'; animalId: string } | { kind: 'medicine' };

@@ -112,6 +112,17 @@ const PUFF_NOTES: readonly Note[] = [
   [740, 0.12, 0.16],
 ];
 
+/** Колокольчик на поляне: «динь-дон-динь» с долгим хвостом. */
+const BELL_NOTES: readonly Note[] = [
+  [1568.0, 0, 0.5],
+  [1244.5, 0.22, 0.5],
+  [1568.0, 0.44, 0.9],
+];
+
+export function playBellSound(): void {
+  playNotes(BELL_NOTES, 'sine', 0.35);
+}
+
 export function playCubeSound(): void {
   playNotes(CUBE_NOTES, 'triangle', 0.35);
 }

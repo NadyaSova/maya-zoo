@@ -40,7 +40,7 @@ const FIRST = at(2026, 12, 1, 10);
 const rng = (seed = 1) => createRng(seed);
 
 function animal(i: number, patch: Partial<Animal> = {}): Animal {
-  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, blocky: false, ...patch };
+  return { id: `a${i}`, species: 'hamster', coloring: 'ginger', createdAt: FIRST, sick: false, sickSince: null, x: 0.5, y: 0.5, blocky: false, releasedAt: FIRST, housedAt: null, ...patch };
 }
 
 /** Зоопарк, открытый впервые 01.12.2026: healthy здоровых и sick больных зверьков. */
@@ -1078,5 +1078,68 @@ describe('забытые отметки', () => {
     // До 04:00 вчерашний день ещё не кончился.
     expect(forgottenTasks(missedShower(), '2026-12-12', at(2026, 12, 13, 3, 59))).toEqual([]);
     expect(errorCode(() => markForgotten(missedShower(), 'shower', '2026-12-13', NOW, rng()))).toBe('cannot-mark');
+  });
+});
+
+describe('поляна и домики', () => {
+  const NOW = at(2026, 12, 1, 12);
+  const out = (s: ZooState) => s.animals.filter((a) => a.releasedAt !== null);
+  /** n зверьков гуляют (первый — дольше всех), housed сидят в домике. */
+  const full = (n: number, housed = 0, patch: Partial<Animal> = {}): ZooState => ({
+    ...createInitialState(FIRST),
+    animals: [
+      ...Array.from({ length: n }, (_, i) => animal(i, { releasedAt: FIRST + i, ...patch })),
+      ...Array.from({ length: housed }, (_, i) => animal(100 + i, { releasedAt: null, housedAt: FIRST })),
+    ],
+  });
+
+  it('новый зверёк — на поляне, а если там уже 20, домой уходит тот, кто гуляет дольше всех', () => {
+    const r = completeTask(full(20), 'homework', NOW, rng());
+    expect(r.state.animals.at(-1)).toMatchObject({ releasedAt: NOW, housedAt: null });
+    expect(out(r.state)).toHaveLength(20);
+    expect(r.state.animals[0]).toMatchObject({ releasedAt: null, housedAt: NOW });
+    expect(out(completeTask(full(19), 'homework', NOW, rng()).state)).toHaveLength(20);
+    expect(migrate(r.state)).toEqual(r.state);
+  });
+
+  it('отмена убирает нового зверька; ушедший из-за него домой сам не возвращается', () => {
+    const undone = undoLastReward(completeTask(full(20), 'homework', NOW, rng()).state, NOW);
+    expect(undone.animals).toHaveLength(20);
+    expect(out(undone)).toHaveLength(19);
+  });
+
+  it('заболел в домике — выходит на поляну, домой уходит здоровый', () => {
+    let left = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = processMissedDays(full(20, 30), at(2026, 12, 4, 10), rng(seed));
+      expect(sickCount(s)).toBe(4);
+      expect(s.animals.every((a) => !a.sick || a.releasedAt !== null)).toBe(true);
+      expect(out(s)).toHaveLength(20);
+      left += s.animals.slice(0, 20).filter((a) => a.releasedAt === null).length;
+    }
+    expect(left).toBeGreaterThan(0);
+  });
+
+  it('все на поляне больные — заболевший в домике выходит сверх лимита', () => {
+    const s = processMissedDays(full(20, 5, { sick: true, sickSince: '2026-12-01' }), at(2026, 12, 3, 10), rng());
+    expect(out(s)).toHaveLength(22);
+  });
+
+  it('лечение при 20 никого не отправляет домой; вылеченный остаётся на поляне', () => {
+    const before = full(20, 5);
+    before.animals[0] = { ...before.animals[0]!, sick: true, sickSince: '2026-12-01' };
+    const s = healAnimal({ ...before, medicines: 1 }, 'a0', NOW);
+    expect(out(s)).toHaveLength(20);
+    expect(s.animals[0]).toMatchObject({ sick: false, releasedAt: FIRST });
+  });
+
+  it('лечение при превышенном лимите: лишние здоровые уходят, вылеченный остаётся, пока других здоровых нет', () => {
+    const over = { ...full(22, 0, { sick: true, sickSince: '2026-12-01' }), medicines: 2 };
+    const first = healAnimal(over, 'a0', NOW);
+    expect(out(first)).toHaveLength(22);
+    const second = healAnimal(first, 'a1', NOW + 1);
+    expect(out(second)).toHaveLength(21);
+    expect(second.animals[0]!.releasedAt).toBeNull();
+    expect(second.animals[1]!.releasedAt).not.toBeNull();
   });
 });

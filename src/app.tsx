@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BedLook } from './config/prizes';
+import type { SpeciesId } from './config/species';
 import { findTask, type TaskId } from './config/tasks';
 import * as clock from './logic/clock';
 import {
@@ -25,6 +26,7 @@ import {
   undoLastReward,
   walkModeOn,
 } from './logic/rules';
+import { releaseFromHouse, ringBell } from './logic/meadow';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, AnimalLook, DayKey, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
@@ -36,11 +38,12 @@ import { loadState, saveState } from './storage/repo';
 import { ask } from './ui/confirm';
 import { DebugPanel } from './ui/DebugPanel';
 import { Enclosure } from './ui/Enclosure';
+import { HouseDialog } from './ui/HouseDialog';
 import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
 import { SettingsGear } from './ui/SettingsGear';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { playAdoptSound, playBedSound, playCubeSound, playFinishMelody, playHealSound, playMedicineSound, playPuffSound, unlockAudio } from './ui/sound';
+import { playAdoptSound, playBedSound, playBellSound, playCubeSound, playFinishMelody, playHealSound, playMedicineSound, playPuffSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { UndoButton } from './ui/UndoButton';
@@ -129,6 +132,10 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   /** Включённый волшебный куб (id приза): нажатие на зверька превращает его. Вместе с режимом лечения не бывает. */
   const [cubeId, setCubeId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Открытое окно домика. */
+  const [houseOpen, setHouseOpen] = useState<SpeciesId | null>(null);
+  /** Зоопарк заменили целиком — вольер рисуется заново: иначе новые зверьки пошли бы из домиков, а старые домой. */
+  const [zooKey, setZooKey] = useState(0);
   /**
    * Приложение на экране. Пока оно свёрнуто, сцена не идёт: таймер мог закончиться в фоне,
    * и Майя должна увидеть сцену, когда откроет приложение. Свернули посреди сцены — при открытии она начнётся заново.
@@ -171,6 +178,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     };
     setHealMode(false);
     setCubeId(null);
+    setHouseOpen(null);
     setScenes((q) => [...q, item]);
   }
 
@@ -360,6 +368,29 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     void commit(placePrize(s, prize.id, x, y));
   }
 
+  /** Нажали на домик: показать, кто внутри. */
+  function onHouse(species: SpeciesId) {
+    if (justClosed()) return;
+    setHealMode(false);
+    setHouseOpen(species);
+  }
+
+  /** В окне домика выбрали раскраску: один такой зверёк выходит на поляну. */
+  function onRelease(coloring: string) {
+    if (!houseOpen) return;
+    void commit(releaseFromHouse(stateRef.current, houseOpen, coloring, clock.now()));
+    setHouseOpen(null);
+  }
+
+  /** Колокольчик: из домиков выходят случайные зверьки, лишние с поляны уходят домой. */
+  function onBell() {
+    if (justClosed()) return;
+    unlockAudio();
+    playBellSound();
+    setHealMode(false);
+    void commit(ringBell(stateRef.current, clock.now(), Math.random));
+  }
+
   function onOpenSettings() {
     setHealMode(false);
     setNow(clock.now());
@@ -404,6 +435,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
    */
   function onReplace(next: ZooState) {
     setScenes([]);
+    setZooKey((k) => k + 1);
     void commit(next);
     checkDays();
   }
@@ -482,6 +514,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   return (
     <main class={healMode ? 'screen healing' : 'screen'} onPointerDown={onScreenPointerDown}>
       <Enclosure
+        key={zooKey}
         animals={state.animals}
         onAnimalTap={onAnimalTap}
         healMode={healMode}
@@ -492,6 +525,9 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         onPlacePrize={onPlacePrize}
         cubeId={cubeId}
         onCube={onCube}
+        onHouse={onHouse}
+        onBell={onBell}
+        covered={scenes.length > 0 || settingsOpen || timer !== null}
       />
       {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}
 
@@ -505,6 +541,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
       <SettingsGear onOpen={onOpenSettings} />
 
+      {houseOpen && <HouseDialog species={houseOpen} animals={state.animals} onRelease={onRelease} onClose={() => setHouseOpen(null)} />}
       {settingsOpen && (
         <SettingsScreen
           state={state}
