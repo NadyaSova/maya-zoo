@@ -8,7 +8,8 @@
 // непоставленная пульсирует посреди вольера, нажатие на траву ставит её (onPlacePrize). В режиме прогулки
 // поставленную лежанку можно выбрать и переставить, как зверька.
 // У каждой поставленной лежанки по очереди бывают жильцы: здоровый зверёк приходит, ложится в неё, над ним
-// всплывают сердечки, через 20–40 секунд он уходит гулять дальше. Кто где лежит — только на экране, в состоянии не хранится.
+// всплывают сердечки, через 20–40 секунд он уходит гулять дальше. Как только он вылез и отошёл, к лежанке идёт
+// другой зверёк. Кто где лежит — только на экране, в состоянии не хранится.
 // Волшебный куб (SPEC.md, «Волшебный куб») стоит на траве, как лежанка. Нажатие включает его (onCube), тогда
 // нажатие на зверька — только onAnimalTap: превращает его App. Зверёк превратился (blocky) — «пуф» из квадратиков.
 
@@ -74,9 +75,11 @@ const WAITING_Z = 3000;
 /** Сколько жилец лежит в лежанке, с: STAY_MIN + до STAY_EXTRA (считается с той минуты, как лёг). */
 const STAY_MIN = 20;
 const STAY_EXTRA = 20;
-/** Пауза между жильцами одной лежанки, с: PAUSE_MIN + до PAUSE_EXTRA. */
-const PAUSE_MIN = 5;
-const PAUSE_EXTRA = 10;
+/**
+ * Следующего жильца зовут, как только прежний вылез и отошёл (onBedLeft). Не сообщил за столько секунд
+ * (его убрали из зоопарка) — зовут всё равно.
+ */
+const LEAVE_MAX = 30;
 /**
  * Только что поставленная (или открытая) лежанка зовёт первого жильца через FIRST_CALL + до FIRST_EXTRA секунд:
  * пусть сначала «плюхнется», а несколько лежанок не живут в такт.
@@ -269,10 +272,12 @@ export function Enclosure({
   // Жильцы лежанок. Одна таблица на все лежанки, чтобы один зверёк не шёл в две сразу.
   /** Лежанка → её жилец (лежит или идёт к ней). */
   const stays = useRef(new Map<string, Stay>()).current;
-  /** Лежанка → кто лежал в ней последним: следующим по возможности будет другой. */
+  /** Лежанка → кто лежал в ней последним: следующим будет только другой. */
   const lastIn = useRef(new Map<string, string>()).current;
   /** Лежанка → когда звать следующего жильца, мс. */
   const callAt = useRef(new Map<string, number>()).current;
+  /** Прежний жилец, который ещё уходит, → его лежанка: отошёл (onBedLeft) — к ней сразу зовут следующего. */
+  const leaving = useRef(new Map<string, string>()).current;
   const [, setStaysShown] = useState(0);
   /** Текущее для проверки по таймеру: она идёт и между перерисовками. */
   const live = useRef({ animals, placed, hiddenIds, chosen, layout });
@@ -296,7 +301,8 @@ export function Enclosure({
         if (!timeUp && stillThere(stay, bed, byId.get(stay.animalId), hiddenIds)) continue;
         stays.delete(bed.id);
         lastIn.set(bed.id, stay.animalId);
-        callAt.set(bed.id, now + (PAUSE_MIN + Math.random() * PAUSE_EXTRA) * 1000);
+        leaving.set(stay.animalId, bed.id);
+        callAt.set(bed.id, now + LEAVE_MAX * 1000);
         changed = true;
       }
       const at = callAt.get(bed.id);
@@ -310,10 +316,8 @@ export function Enclosure({
         (a) => !a.sick && !hiddenIds.has(a.id) && !busy.has(a.id) && !(chosen?.kind === 'animal' && chosen.id === a.id),
       );
       // Зовём только того, у кого есть дорога к лежанке в обход соседей: иначе он шёл бы прямо по ним.
-      // Сначала — не тот, кто лежал здесь последним; среди них — в случайном порядке, не больше ROUTE_TRIES проверок
-      // дороги.
-      const shuffled = [...free].sort(() => Math.random() - 0.5);
-      const order = [...shuffled.filter((a) => a.id !== lastIn.get(bed.id)), ...shuffled.filter((a) => a.id === lastIn.get(bed.id))];
+      // Не того, кто лежал здесь последним; остальных — в случайном порядке, не больше ROUTE_TRIES проверок дороги.
+      const order = free.filter((a) => a.id !== lastIn.get(bed.id)).sort(() => Math.random() - 0.5);
       const pillow = layout?.beds[bedIndex];
       const animal =
         layout && pillow
@@ -333,6 +337,17 @@ export function Enclosure({
     }
     if (changed) setStaysShown((n) => n + 1);
   };
+  const tickRef = useRef(tickBeds);
+  tickRef.current = tickBeds;
+  /** Прежний жилец вылез и отошёл: его лежанка зовёт следующего сразу. */
+  const onBedLeft = useRef((animalId: string) => {
+    const bedId = leaving.get(animalId);
+    if (bedId === undefined) return;
+    leaving.delete(animalId);
+    if (stays.has(bedId)) return;
+    callAt.set(bedId, Date.now());
+    tickRef.current();
+  }).current;
   useEffect(() => {
     const timer = setInterval(() => tickBeds(), BED_TICK);
     return () => clearInterval(timer);
@@ -438,6 +453,7 @@ export function Enclosure({
             beds={prizeSpots}
             bed={bedOf.get(a.id) ?? null}
             onBedReached={onBedReached}
+            onBedLeft={onBedLeft}
             onTap={onAnimalTap}
             commanding={commanding}
             transforming={litCube !== null}
@@ -469,6 +485,8 @@ interface WandererProps {
   bed: Point | null;
   /** Лёг в лежанку. */
   onBedReached: (animalId: string) => void;
+  /** Отпустили из лежанки (или с дороги к ней), и он вылез и дошёл, куда пошёл: путь к лежанке свободен. */
+  onBedLeft: (animalId: string) => void;
   onTap?: (animal: ZooAnimal) => void;
   /** Режим прогулки: нажатие выбирает зверька (onSelect), здоровый подпрыгивает, позу не меняет. */
   commanding: boolean;
@@ -494,6 +512,7 @@ function Wanderer({
   beds,
   bed,
   onBedReached,
+  onBedLeft,
   onTap,
   commanding,
   transforming,
@@ -532,6 +551,8 @@ function Wanderer({
   /** Сколько точек занятой дороги лежит в spots (ключи «id~0», «id~1»…) и когда их убрать. */
   const marked = useRef(0);
   const markEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Когда сообщить onBedLeft: отпустили из лежанки, а он ещё не отошёл. */
+  const leftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** Когда зверёк дойдёт, куда идёт, мс: до этого новую прогулку не начинать. */
   const arriveAt = useRef(0);
   /** Освободить занятую дорогу. */
@@ -570,6 +591,7 @@ function Wanderer({
     return () => {
       clearTimeout(walkEnd.current);
       clearTimeout(pathTimer.current);
+      clearTimeout(leftTimer.current);
       unmark();
       spots.delete(animal.id);
     };
@@ -845,6 +867,11 @@ function Wanderer({
       }
     }
     first = Math.max(first, (arriveAt.current - Date.now()) / 1000);
+    // Отпустили из лежанки или с дороги к ней — дошёл, куда пошёл, и путь к лежанке свободен для следующего.
+    if (trip) {
+      clearTimeout(leftTimer.current);
+      leftTimer.current = setTimeout(() => onBedLeft(animal.id), first * 1000);
+    }
     // Разброс — на всю паузу: иначе, когда открыли приложение или пришёл новый зверёк, все пошли бы разом.
     next = setTimeout(step, (first + Math.random() * (STROLL_PAUSE_MIN + STROLL_PAUSE_EXTRA) * slow) * 1000);
     return () => clearTimeout(next);
