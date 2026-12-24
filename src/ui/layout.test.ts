@@ -29,6 +29,7 @@ import {
   MIN_SIZE,
   placeIn,
   shareIn,
+  snowmanPlace,
   spread,
   WALK_REACH,
   walkTarget,
@@ -551,5 +552,32 @@ describe('домики и колокольчик', () => {
     const way = wayAround({ x: 300, y: 400 }, { x: 700, y: 400 }, wall, null, 100, 1, 5, f)!;
     expect(way.length).toBeGreaterThan(1);
     expect(way.at(-1)).toEqual({ x: 700, y: 400 });
+  });
+});
+
+describe('снеговик', () => {
+  const boxes: Box[] = [
+    [1011, 681],
+    [960, 800],
+    [1090, 560],
+    [490, 1204],
+  ].map(([w, h]) => ({ w: w!, h: h!, side: columnWidth(w!), bell: bellWidth(w!, h!), snowman: true }));
+
+  it('стоит на поляне, не заходит на домики и куст', () => {
+    for (const box of boxes) {
+      const man = snowmanPlace(box);
+      expect(man.y).toBeGreaterThanOrEqual(0);
+      expect(man.x).toBeGreaterThan(box.w / 2);
+      expect(man.x + man.w).toBeLessThanOrEqual(box.w - box.side! + 2);
+    }
+  });
+
+  it('дома зверьков и лежанка от него отходят, летом его нет', () => {
+    for (const box of boxes) {
+      const l = layoutAnimals([{ x: 0.9, y: 0 }, { x: 0.8, y: 0.1 }], box, [{ x: 0.9, y: 0 }]);
+      for (const home of l.homes) expect(isClear(home, [l.snowman!], l.size * 0.9, HOME_GAP)).toBe(true);
+      expect(isClear(l.beds[0]!, [l.snowman!], l.size * 0.9, HOME_GAP, BED_SPOT)).toBe(true);
+      expect(layoutAnimals([], { ...box, snowman: false }).snowman).toBeNull();
+    }
   });
 });

@@ -16,6 +16,8 @@
 // в домике, решает состояние (logic/meadow.ts); здесь — только дорога: зверёк, который стал «на поляне», выходит
 // из двери, а который стал «в домике», идёт к двери и исчезает в ней (transit). Идут по очереди, с интервалом.
 // Горит фонарик на кусте (lanternLit) — нажатие на зверька только onAnimalTap: домой его отправляет App.
+// Зимой (winter; SPEC.md, «Зима») вольер в снегу (art/winter.tsx), снеговика обходят, как куст, а за идущим зверьком
+// остаются следы (logic/tracks.ts): через несколько секунд их заметает.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -28,9 +30,11 @@ import { HeartShape } from '../art/heart';
 import { House } from '../art/house';
 import { Lawn } from '../art/lawn';
 import { ART_POINTS, BED, CUBE, bedHeartSpot, poseDrop } from '../art/points';
+import { Snowfall, Snowman, TRACKS, TrackShapes, type TrackKind } from '../art/winter';
 import type { BedLook } from '../config/prizes';
 import { findSpecies, speciesGlides, speciesSize, type SpeciesId } from '../config/species';
 import { houseSpecies, onMeadow } from '../logic/meadow';
+import { leavePrints, type Print, type Trail } from '../logic/tracks';
 import type { BedPrize, CubePrize, Prize, Animal as ZooAnimal } from '../model/types';
 import {
   BED_SPOT,
@@ -53,6 +57,7 @@ import {
   PASS_GAP,
   placeIn,
   shareIn,
+  snowmanPlace,
   type Box,
   type Field,
   type Gap,
@@ -135,6 +140,10 @@ const DOOR_HOLD = 900;
 const DOOR_APPROACH = 600;
 /** Колокольчик и фонарик: над зверьками, но под ждущим призом. */
 const BELL_Z = WAITING_Z - 1;
+/** Сколько след на снегу виден чётко и за сколько потом его заметает, мс. */
+const TRACK_HOLD = 4000;
+const TRACK_FADE = 5000;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export interface EnclosureProps {
   /** Все зверьки: и на поляне, и в домиках. */
@@ -170,6 +179,8 @@ export interface EnclosureProps {
   onLantern?: (lit: boolean) => void;
   /** Поверх вольера что-то открыто (сцена, таймер, настройки): в домики и из них пойдут, когда закроется. */
   covered?: boolean;
+  /** Зима: снег, украшения и следы за зверьками. */
+  winter?: boolean;
 }
 
 /** Зверёк идёт из домика на поляну (out) или с поляны в домик (in). start — когда ему идти, мс; null — ещё ждёт очереди. */
@@ -258,6 +269,7 @@ export function Enclosure({
   lanternLit = false,
   onLantern,
   covered = false,
+  winter = false,
 }: EnclosureProps) {
   /** Кто сейчас гуляет: раскладка, лежанки и режим прогулки — только про них. */
   const animals = useMemo(() => all.filter(onMeadow), [all]);
@@ -312,26 +324,51 @@ export function Enclosure({
       box
         ? layoutAnimals(
             animals.map((a) => ({ x: a.x, y: a.y, scale: speciesSize(a.species) })),
-            box,
+            { ...box, snowman: winter },
             placed.map((p) => ({ x: p.x!, y: p.y! })),
             cubes.map((p) => ({ x: p.x!, y: p.y! })),
             load,
           )
         : null,
-    [placesKey, bedsKey, cubesKey, box, load],
+    [placesKey, bedsKey, cubesKey, box, load, winter],
   );
-  /** Лежанки, кубы и колокольчик как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
+  /** Куст с колокольчиком и снеговик — с ключами для spots. */
+  const decor = [['bell', layout?.bell] as const, ['snowman', layout?.snowman] as const].flatMap(([key, spot]) => (spot ? [{ key, spot }] : []));
+  /** Лежанки, кубы, колокольчик и снеговик как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
   // Новый массив — только когда они сдвинулись: иначе каждый зверёк заново заводил бы свою прогулку.
   const prizeSpots = useMemo<Spot[]>(
-    () => (layout ? [...layout.beds.map((b) => ({ ...b, s: BED_SPOT })), ...layout.cubes.map((c) => ({ ...c, s: CUBE_SPOT })), ...(layout.bell ? [layout.bell] : [])] : []),
-    [layout ? [...layout.beds, ...layout.cubes].map((p) => `${p.x},${p.y}`).join(';') : '', placed.length, layout?.bell?.x, layout?.bell?.y, layout?.bell?.s],
+    () => (layout ? [...layout.beds.map((b) => ({ ...b, s: BED_SPOT })), ...layout.cubes.map((c) => ({ ...c, s: CUBE_SPOT })), ...decor.map((d) => d.spot)] : []),
+    [layout ? [...layout.beds, ...layout.cubes].map((p) => `${p.x},${p.y}`).join(';') : '', placed.length, decor.map(({ key, spot }) => `${key}:${spot.x},${spot.y},${spot.s}`).join(';')],
   );
   /** Ключи в spots — в том же порядке, что prizeSpots. У куба свой: othersOf не принимает его за свою лежанку. */
-  const prizeKeys = [...placed.map((p) => `bed:${p.id}`), ...cubes.map((p) => `cube:${p.id}`), ...(layout?.bell ? ['bell'] : [])];
+  const prizeKeys = [...placed.map((p) => `bed:${p.id}`), ...cubes.map((p) => `cube:${p.id}`), ...decor.map((d) => d.key)];
   useLayoutEffect(() => {
-    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:') || id === 'bell') spots.delete(id);
+    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:') || id === 'bell' || id === 'snowman') spots.delete(id);
     if (prizeSpots.length) prizeKeys.forEach((key, i) => spots.set(key, prizeSpots[i]!));
   }, [prizeSpots, prizeKeys.join(';')]);
+
+  /** Снег под зверьками, на котором остаются следы. Отпечатки — прямо в DOM, без перерисовки вольера. */
+  const tracksRef = useRef<HTMLDivElement>(null);
+  /** Отпечаток на снегу: сначала чёткий, потом мельчает и бледнеет — его заметает. side — сторона рисунка зверька, px. */
+  const leaveTrack = useRef((kind: TrackKind, side: number, print: Print) => {
+    const w = TRACKS[kind].box * side;
+    const el = document.createElementNS(SVG_NS, 'svg');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `#track-${kind}`);
+    el.append(use);
+    // Лапка нарисована пальцами вверх, а дуги змеи выгнуты то в одну сторону дороги, то в другую.
+    const deg = kind === 'paw' ? print.deg + 90 : print.deg + (print.side === 1 ? 180 : 0);
+    const place = `translate(${print.x - w / 2}px, ${print.y - w / 2}px) rotate(${deg}deg)`;
+    el.style.cssText = `width: ${w}px; height: ${w}px; transform: ${place}`;
+    tracksRef.current?.append(el);
+    el.animate(
+      [
+        { opacity: 1, transform: place },
+        { opacity: 0, transform: `${place} scale(0.55)` },
+      ],
+      { delay: TRACK_HOLD, duration: TRACK_FADE },
+    ).onfinish = () => el.remove();
+  }).current;
 
   // Домики. Переходы сверяются с состоянием прямо при отрисовке: иначе вышедший мелькнул бы посреди поляны.
   /** Кто сейчас в пути между домиком и поляной (или ждёт очереди). */
@@ -574,11 +611,17 @@ export function Enclosure({
     onMove?.(animals[i]!, s.x, s.y);
   };
 
-  const classes = ['enclosure', healMode && 'heal-mode', commanding && 'walk-mode'].filter(Boolean).join(' ');
+  const classes = ['enclosure', healMode && 'heal-mode', commanding && 'walk-mode', winter && 'winter'].filter(Boolean).join(' ');
   const k = layout ? layout.size / 200 : 0;
   return (
     <section ref={ref} class={classes} aria-label="Вольер" onPointerDown={onLawnDown}>
-      <Lawn />
+      {winter && (
+        <div ref={tracksRef} class="tracks" aria-hidden="true">
+          <TrackShapes />
+        </div>
+      )}
+      <Lawn winter={winter} />
+      {winter && box && <ZooSnowman box={box} />}
       {houses.map((house, i) => {
         const species = houseList[i]!;
         return (
@@ -594,13 +637,13 @@ export function Enclosure({
               onHouse?.(species);
             }}
           >
-            <House species={species} side={house.side} />
+            <House species={species} side={house.side} winter={winter} />
           </button>
         );
       })}
       {box && onBell && (
         <>
-          <ZooBush box={box} />
+          <ZooBush box={box} winter={winter} />
           <Hanging
             box={box}
             area={BELL_AREA}
@@ -682,9 +725,11 @@ export function Enclosure({
               calling={lanternLit}
               selected={chosen?.kind === 'animal' && chosen.id === a.id}
               onSelect={() => toggle('animal', a.id)}
+              leaveTrack={winter ? leaveTrack : null}
             />
           );
         })}
+      {winter && <Snowfall still={covered} />}
     </section>
   );
 }
@@ -694,11 +739,21 @@ function MaybeWanderer({ shown, ...props }: WandererProps & { shown: boolean }) 
   return shown ? <Wanderer {...props} /> : null;
 }
 
-function ZooBush({ box }: { box: Box }) {
+/** Снеговик: украшение, нажатия не ловит. */
+function ZooSnowman({ box }: { box: Box }) {
+  const man = snowmanPlace(box);
+  return (
+    <div class="zoo-bush" style={{ left: `${man.x}px`, top: `${man.y}px`, width: `${man.w}px`, height: `${man.h}px`, zIndex: Math.round(man.base) }}>
+      <Snowman />
+    </div>
+  );
+}
+
+function ZooBush({ box, winter }: { box: Box; winter: boolean }) {
   const bush = bellBush(box);
   return (
     <div class="zoo-bush" style={{ left: `${bush.x}px`, top: `${bush.y}px`, width: `${bush.w}px`, height: `${bush.h}px`, zIndex: Math.round(bush.base) }}>
-      <BellBush />
+      <BellBush winter={winter} />
     </div>
   );
 }
@@ -791,6 +846,8 @@ interface WandererProps {
   calling: boolean;
   selected: boolean;
   onSelect: () => void;
+  /** Оставить отпечаток на снегу; null — не зима. */
+  leaveTrack: ((kind: TrackKind, side: number, print: Print) => void) | null;
 }
 
 /**
@@ -820,6 +877,7 @@ function Wanderer({
   calling,
   selected,
   onSelect,
+  leaveTrack,
 }: WandererProps) {
   const { sick } = animal;
   /** Открыли приложение — стоит дома (home); выходит из домика — в двери. */
@@ -913,6 +971,19 @@ function Wanderer({
     return { x: m.m41 + side / 2, y: m.m42 + side };
   };
 
+  /** Дорога до последнего отпечатка на снегу; null — стоит или забирается в лежанку. */
+  const trail = useRef<Trail | null>(null);
+  /** Дошёл до here (точка зверька): оставить за собой следы. */
+  const track = (here: Point) => {
+    if (!leaveTrack || hidden) return;
+    const kind: TrackKind = speciesGlides(animal.species) ? 'snake' : 'paw';
+    const { step, gap, lift } = TRACKS[kind];
+    const feet = { x: here.x, y: here.y - bedLift - lift * side };
+    const next = leavePrints(trail.current ?? { at: feet, count: 0 }, feet, step * side, gap * side);
+    trail.current = next.trail;
+    for (const print of next.prints) leaveTrack(kind, side, print);
+  };
+
   // Порядок наложения — по глубине того места, где зверёк сейчас, а не куда идёт: идущий снизу вверх
   // остаётся поверх тех, мимо кого проходит, и поверх лежанки, пока сам ниже её. Пока идёт — пересчёт
   // раз в Z_TICK мс, прямо в стиле, без перерисовки. Между бортиками лежанки — глубина лежанки (between):
@@ -923,13 +994,19 @@ function Wanderer({
       el.style.zIndex = String(betweenRef.current ?? Math.round(y));
     };
     if (!walking || between !== null) {
+      trail.current = null;
       apply(pos.y);
       return;
     }
-    apply(herePoint().y);
-    const timer = setInterval(() => apply(herePoint().y), Z_TICK);
+    const tick = () => {
+      const here = herePoint();
+      apply(here.y);
+      track(here);
+    };
+    tick();
+    const timer = setInterval(tick, Z_TICK);
     return () => clearInterval(timer);
-  }, [walking, pos.x, pos.y, between]);
+  }, [walking, pos.x, pos.y, between, leaveTrack, hidden, side]);
 
   // Был скрыт (шла сцена «Новый друг») и появился — вырастает из сияния.
   useEffect(() => {

@@ -4,6 +4,7 @@
 
 import { findSpecies, type SpeciesId } from '../config/species';
 import { AnimalArt } from './Animal';
+import { HouseDrifts, RoofWinter } from './winter';
 
 const ROOF_SHAPE = 'M100 8 L192 92 Q196 104 182 104 L18 104 Q4 104 8 92 Z';
 const DOOR_SHAPE = 'M56 190 L56 160 A44 36 0 0 1 144 160 L144 190 Z';
@@ -39,8 +40,9 @@ const SILHOUETTE_R = 36;
 /**
  * side — с какой стороны поляны домик: ручка со стороны поляны, петли — с другой.
  * Дверь открывается, пока у кнопки домика (.zoo-house) есть data-open: движение — в src/styles.css.
+ * winter — снег на крыше, венок вокруг таблички и сугробы (winter.tsx).
  */
-export function House({ species, side }: { species: SpeciesId; side: 'left' | 'right' }) {
+export function House({ species, side, winter = false }: { species: SpeciesId; side: 'left' | 'right'; winter?: boolean }) {
   const roof = ROOF[species];
   const around = AROUND[species];
   const coloring = findSpecies(species)!.colorings[0]!.id;
@@ -84,6 +86,7 @@ export function House({ species, side }: { species: SpeciesId; side: 'left' | 'r
         )}
         <path d={ROOF_SHAPE} fill="none" stroke={roof.line} stroke-width={6} />
       </g>
+      {winter && <RoofWinter />}
       <circle cx={100} cy={72} r={44} fill="#fffaf0" stroke={roof.line} stroke-width={5} />
       <g
         transform={`translate(100 72) scale(${SILHOUETTE_R / around.r}) translate(${-around.x} ${-around.y})`}
@@ -91,6 +94,7 @@ export function House({ species, side }: { species: SpeciesId; side: 'left' | 'r
       >
         <AnimalArt species={species} coloring={coloring} />
       </g>
+      {winter && <HouseDrifts />}
     </svg>
   );
 }

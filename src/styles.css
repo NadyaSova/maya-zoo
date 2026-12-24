@@ -76,6 +76,75 @@ body {
     linear-gradient(180deg, #b6e39d 0%, var(--grass-light) 30%, var(--grass-dark) 100%);
 }
 
+/* Зима (src/art/winter.tsx): снег с голубоватыми тенями */
+.enclosure.winter {
+  background:
+    radial-gradient(ellipse 24.4% 8.8% at 32.6% 27.9%, rgb(211 230 245 / 0.6), transparent),
+    radial-gradient(ellipse 21.9% 7.9% at 71.2% 44.1%, rgb(211 230 245 / 0.6), transparent),
+    radial-gradient(ellipse 23.1% 7.5% at 32.6% 69%, rgb(211 230 245 / 0.6), transparent),
+    radial-gradient(ellipse 28.3% 9.7% at 65.3% 89.6%, rgb(211 230 245 / 0.6), transparent),
+    linear-gradient(180deg, #ffffff 0%, #f9fcff 45%, #eef6fc 100%);
+}
+
+/* Следы на снегу: под всем, что стоит в вольере. Отпечатки добавляет Enclosure.tsx (leaveTrack) */
+.tracks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tracks > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* Снегопад: поверх вольера. Слой в два вольера высотой, в нём две одинаковые картинки: съехал на одну — и сначала */
+.snowfall {
+  position: absolute;
+  inset: 0;
+  z-index: 4000; /* над ждущим призом (WAITING_Z в Enclosure.tsx) */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snow-layer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 200%;
+  will-change: transform;
+  animation: snow-fall 26s linear infinite;
+}
+
+.snow-fast {
+  animation-duration: 15s;
+}
+
+.snowfall-still .snow-layer {
+  animation-play-state: paused;
+}
+
+.snow-layer svg {
+  display: block;
+  width: 100%;
+  height: 50%;
+  overflow: visible;
+}
+
+@keyframes snow-fall {
+  to {
+    transform: translateY(50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer {
+    animation: none;
+  }
+}
+
 /* Лужайка: забор, кусты, камни, трава — под зверьками, нажатия не ловит */
 .lawn {
   position: absolute;
@@ -89,6 +158,10 @@ body {
   top: 0;
   width: 100%;
   height: 10%;
+}
+
+.winter-fence {
+  overflow: visible; /* банты и шапки снега чуть выходят за забор */
 }
 
 .lawn-item {

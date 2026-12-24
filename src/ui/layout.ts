@@ -3,10 +3,11 @@
 // Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
 // больше места до соседей и больше запаса до краёв вольера.
 // Слева и справа от поляны — колонки домиков (Box.side): поля зверьков, лежанок и куба туда не заходят.
-// Лежанки, волшебный куб и колокольчик — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
+// Лежанки, волшебный куб, колокольчик и зимой снеговик — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
 
 import { BUSH } from '../art/bell';
 import { BED, CUBE } from '../art/points';
+import { SNOWMAN } from '../art/winter';
 import { MEADOW_LIMIT } from '../logic/meadow';
 import type { Rng } from '../logic/rng';
 
@@ -17,6 +18,8 @@ export interface Box {
   side?: number;
   /** Ширина куста с колокольчиком вверху посередине (bellWidth). По умолчанию его нет. */
   bell?: number;
+  /** Зима: на поляне стоит снеговик. По умолчанию его нет. */
+  snowman?: boolean;
 }
 
 export interface Point {
@@ -58,6 +61,8 @@ export interface Layout {
   cubes: Point[];
   /** Колокольчик как неподвижный сосед; null — его нет. */
   bell: Spot | null;
+  /** Снеговик как неподвижный сосед; null — его нет. */
+  snowman: Spot | null;
 }
 
 /**
@@ -190,6 +195,27 @@ export function bellSpot(box: Box, size: number): Spot | null {
   if (!box.bell) return null;
   const bush = bellBush(box);
   return { x: box.w / 2, y: bush.base - bush.h * 0.1, s: (bush.w * 0.8) / (size * GAP_X) };
+}
+
+/** Снеговик — справа от куста, под забором: левый верхний угол и размер рисунка, base — где он стоит на снегу. */
+export function snowmanPlace(box: Box): { x: number; y: number; w: number; h: number; base: number } {
+  const w = box.w * 0.128;
+  const k = w / SNOWMAN.w;
+  // Помпон чуть заходит на забор
+  const base = box.h * FENCE_SHARE - SNOWMAN.top * k * 0.95;
+  // На узком экране — левее, чтобы не заходил на домики
+  const x = Math.min(box.w * 0.749 - w / 2, box.w - (box.side ?? 0) - w);
+  return { x, y: base + SNOWMAN.top * k, w, h: SNOWMAN.h * k, base };
+}
+
+/**
+ * Снеговик среди зверьков — неподвижный сосед, как куст: его обходят. Точка — выше поля зверьков: иначе тот, чьё место
+ * за снеговиком, застревал бы между ним и забором, а так отходит вниз, на поляну.
+ */
+export function snowmanSpot(box: Box, size: number): Spot | null {
+  if (!box.snowman) return null;
+  const man = snowmanPlace(box);
+  return { x: man.x + man.w / 2, y: Math.min(man.base - man.h * 0.2, fieldFor(box, size).top - 1), s: (man.w * 0.82) / (size * GAP_X) };
 }
 
 /** Место домика: квадрат рисунка (левый верхний угол и сторона), порог двери и с какой он стороны поляны. */
@@ -373,11 +399,13 @@ export function layoutAnimals(
   const cf = cubeField(box, size);
   // От лежанки куб отходит, как другая лежанка: иначе, стоя за ней, он закрыл бы вход за задним бортиком.
   const bell = bellSpot(box, size);
-  const bells = bell ? [{ ...bell, fixed: true }] : [];
+  const snowman = snowmanSpot(box, size);
+  /** Куст и снеговик. */
+  const decor = [bell, snowman].flatMap((s) => (s ? [{ ...s, fixed: true }] : []));
   const prizes = spread(
-    [...[...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })), ...bells],
+    [...[...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })), ...decor],
     size,
-    [...beds.map(() => bf), ...cubes.map(() => cf), ...bells.map(() => field)],
+    [...beds.map(() => bf), ...cubes.map(() => cf), ...decor.map(() => field)],
   );
   const bedPoints = prizes.slice(0, beds.length);
   const cubePoints = prizes.slice(beds.length, beds.length + cubes.length);
@@ -386,12 +414,12 @@ export function layoutAnimals(
       ...animals.map((a, i) => ({ ...placeIn(a.x, a.y, fields[i]!), s: a.scale ?? 1 })),
       ...bedPoints.map((b) => ({ ...b, s: BED_SPOT, fixed: true })),
       ...cubePoints.map((c) => ({ ...c, s: CUBE_SPOT, fixed: true })),
-      ...bells,
+      ...decor,
     ],
     size,
-    [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf), ...bells.map(() => field)],
+    [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf), ...decor.map(() => field)],
   ).slice(0, animals.length);
-  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints, bell };
+  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints, bell, snowman };
 }
 
 /**

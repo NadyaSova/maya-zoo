@@ -4,6 +4,8 @@
 // Фонарик — такая же кнопка с другой стороны куста, LANTERN_AREA.
 // От нажатия двигаются только цепочка и то, что на ней висит (class zoo-bell-swing).
 
+import { BellBushWinter } from './winter';
+
 const GOLD = '#ffd04d';
 const GOLD_LINE = '#b27a14';
 const BARK = '#a9744a';
@@ -124,7 +126,8 @@ const ROOT_LEAVES: readonly (readonly [number, number, number])[] = [
   [176, 236, -14],
 ];
 
-export function BellBush() {
+/** winter — на ветках снег и ёлочные шары (winter.tsx). */
+export function BellBush({ winter = false }: { winter?: boolean }) {
   return (
     <svg viewBox={`0 0 ${BUSH.w} ${BUSH.h}`} aria-hidden="true">
       <ellipse cx={160} cy={241} rx={78} ry={6} fill="#000000" opacity={0.12} />
@@ -138,6 +141,7 @@ export function BellBush() {
           </g>
         )),
       )}
+      {winter && <BellBushWinter />}
     </svg>
   );
 }

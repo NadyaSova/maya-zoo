@@ -1,8 +1,10 @@
 // Лужайка вольера: деревянный забор сверху, кусты, камушки, пучки травы, цветочки. Только украшения:
 // лежат под зверьками и не ловят нажатия. Трава — фон .enclosure в styles.css.
+// Зимой (SPEC.md, «Зима») травы и цветов нет, на заборе, кустах и камнях снег и украшения (winter.tsx).
 // Места заданы в долях вольера: left/top — точка, где предмет стоит (середина нижнего края), width — доля ширины.
 
 import type { ComponentChildren } from 'preact';
+import { BushWinter, RockSnow, WinterFence } from './winter';
 
 const WOOD = '#e2ad6f';
 const WOOD_DARK = '#a8703e';
@@ -49,28 +51,33 @@ const FLOWERS: (Place & { petals: string })[] = [
   { left: 20, top: 76, width: 2, petals: '#ffffff' },
 ];
 
-export function Lawn() {
+export function Lawn({ winter = false }: { winter?: boolean }) {
   return (
     <div class="lawn" aria-hidden="true">
       <Fence />
-      {TUFTS.map((p, i) => (
-        <Item key={`t${i}`} place={p} viewBox="0 0 40 30">
-          <Tuft />
-        </Item>
-      ))}
-      {FLOWERS.map((p, i) => (
-        <Item key={`f${i}`} place={p} viewBox="0 0 30 30">
-          <Flower petals={p.petals} />
-        </Item>
-      ))}
+      {winter && <WinterFence />}
+      {!winter &&
+        TUFTS.map((p, i) => (
+          <Item key={`t${i}`} place={p} viewBox="0 0 40 30">
+            <Tuft />
+          </Item>
+        ))}
+      {!winter &&
+        FLOWERS.map((p, i) => (
+          <Item key={`f${i}`} place={p} viewBox="0 0 30 30">
+            <Flower petals={p.petals} />
+          </Item>
+        ))}
       {ROCKS.map((p, i) => (
         <Item key={`r${i}`} place={p} viewBox="0 0 120 80">
           <Rock />
+          {winter && <RockSnow />}
         </Item>
       ))}
       {BUSHES.map((p, i) => (
         <Item key={`b${i}`} place={p} viewBox="0 0 200 130">
-          <Bush berries={p.berries} />
+          <Bush berries={p.berries && !winter} />
+          {winter && <BushWinter />}
         </Item>
       ))}
     </div>
