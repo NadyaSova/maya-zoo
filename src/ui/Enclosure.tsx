@@ -15,10 +15,12 @@
 // Поляна — середина вольера, слева и справа колонки домиков (SPEC.md, «Поляна и домики»). Кто на поляне, а кто
 // в домике, решает состояние (logic/meadow.ts); здесь — только дорога: зверёк, который стал «на поляне», выходит
 // из двери, а который стал «в домике», идёт к двери и исчезает в ней (transit). Идут по очереди, с интервалом.
+// Горит фонарик на кусте (lanternLit) — нажатие на зверька только onAnimalTap: домой его отправляет App.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Animal } from '../art/Animal';
-import { Bell, BELL_AREA, BellBush, BUSH } from '../art/bell';
+import { Bell, BELL_AREA, BellBush, BUSH, Lantern, LANTERN_AREA } from '../art/bell';
 import { BedBack, BedFront } from '../art/bed';
 import { POSES, type Pose } from '../art/common';
 import { Cube, PUFF_COLORS } from '../art/cube';
@@ -47,6 +49,7 @@ import {
   isClear,
   isWayClear,
   layoutAnimals,
+  meadowLoad,
   PASS_GAP,
   placeIn,
   shareIn,
@@ -130,7 +133,7 @@ const DOOR_LEAD = 300;
 const DOOR_HOLD = 900;
 /** За сколько мс до прихода зверька домой открывается дверь. */
 const DOOR_APPROACH = 600;
-/** Колокольчик: над зверьками, но под ждущим призом. */
+/** Колокольчик и фонарик: над зверьками, но под ждущим призом. */
 const BELL_Z = WAITING_Z - 1;
 
 export interface EnclosureProps {
@@ -161,6 +164,10 @@ export interface EnclosureProps {
   onHouse?: (species: SpeciesId) => void;
   /** Нажали на колокольчик. Нет — колокольчика нет. */
   onBell?: () => void;
+  /** Фонарик горит: нажатие на здорового отправляет его домой (onAnimalTap), больной качает головой. */
+  lanternLit?: boolean;
+  /** Фонарик зажгли или погасили: нажатием на него или на траву. Нет — фонарика нет. */
+  onLantern?: (lit: boolean) => void;
   /** Поверх вольера что-то открыто (сцена, таймер, настройки): в домики и из них пойдут, когда закроется. */
   covered?: boolean;
 }
@@ -193,7 +200,7 @@ interface Stay {
   until: number | null;
 }
 
-/** Попало ли нажатие в квадрат какого-нибудь зверька: промах по зверьку на ходу не выключает куб. */
+/** Попало ли нажатие в квадрат какого-нибудь зверька: промах по зверьку на ходу не выключает куб и фонарик. */
 function nearAnimal(enclosure: HTMLElement, e: PointerEvent): boolean {
   return [...enclosure.querySelectorAll('.zoo-animal')].some((el) => {
     const r = el.getBoundingClientRect();
@@ -248,6 +255,8 @@ export function Enclosure({
   onCube,
   onHouse,
   onBell,
+  lanternLit = false,
+  onLantern,
   covered = false,
 }: EnclosureProps) {
   /** Кто сейчас гуляет: раскладка, лежанки и режим прогулки — только про них. */
@@ -263,7 +272,7 @@ export function Enclosure({
   const waiting = prizes.find((p) => p.x === null && !hiddenIds.has(p.id)) ?? null;
   /** Включённый куб: нажатие на зверька превращает его. */
   const litCube = healMode || waiting ? null : (cubes.find((p) => p.id === cubeId) ?? null);
-  const commanding = walkMode && !healMode && !litCube;
+  const commanding = walkMode && !healMode && !litCube && !lanternLit;
   /** Выбранный в режиме прогулки зверёк или лежанка: следующее нажатие на траву отведёт его туда. */
   const [selected, setSelected] = useState<Choice | null>(null);
   useEffect(() => {
@@ -296,6 +305,8 @@ export function Enclosure({
   const placesKey = animals.map((a) => `${a.species},${a.x},${a.y}`).join(';');
   const bedsKey = placed.map((p) => `${p.x},${p.y}`).join(';');
   const cubesKey = cubes.map((p) => `${p.x},${p.y}`).join(';');
+  /** Размер зверьков — по всему зоопарку: кто-то ушёл домой или вышел — остальные, лежанки и куб не меняются. */
+  const load = meadowLoad(all.map((a) => ({ scale: speciesSize(a.species), sick: a.sick })));
   const layout = useMemo(
     () =>
       box
@@ -304,9 +315,10 @@ export function Enclosure({
             box,
             placed.map((p) => ({ x: p.x!, y: p.y! })),
             cubes.map((p) => ({ x: p.x!, y: p.y! })),
+            load,
           )
         : null,
-    [placesKey, bedsKey, cubesKey, box],
+    [placesKey, bedsKey, cubesKey, box, load],
   );
   /** Лежанки, кубы и колокольчик как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
   // Новый массив — только когда они сдвинулись: иначе каждый зверёк заново заводил бы свою прогулку.
@@ -525,11 +537,15 @@ export function Enclosure({
   }
 
   /**
-   * Нажатие на траву (не на зверька и не на приз). Ждёт приз — он встаёт сюда (лежанка — точкой на подушке).
+   * Нажатие на траву (не на зверька и не на приз). Горит фонарик — он гаснет, и больше ничего. Ждёт приз — он встаёт сюда (лежанка — точкой на подушке).
    * Включён куб — он выключается, а в режиме прогулки переезжает сюда. Иначе выбран зверёк — туда встанут его лапы; выбрана лежанка — она переезжает сюда.
    */
   const onLawnDown = (e: PointerEvent) => {
     if (!layout || healMode || (e.target as Element | null)?.closest('.zoo-animal, .zoo-bed, .zoo-cube, .zoo-house, .zoo-bell')) return;
+    if (lanternLit) {
+      if (!nearAnimal(ref.current!, e)) onLantern?.(false);
+      return;
+    }
     const r = ref.current!.getBoundingClientRect();
     const at = { x: e.clientX - r.left, y: e.clientY - r.top };
     const placeHere = (prize: Prize) => {
@@ -583,13 +599,27 @@ export function Enclosure({
         );
       })}
       {box && onBell && (
-        <ZooBell
-          box={box}
-          onPress={() => {
-            if (litCube) onCube?.(null);
-            onBell();
-          }}
-        />
+        <>
+          <ZooBush box={box} />
+          <Hanging
+            box={box}
+            area={BELL_AREA}
+            label="Колокольчик"
+            frames={BELL_SWING}
+            duration={1100}
+            onPress={() => {
+              if (litCube) onCube?.(null);
+              onBell();
+            }}
+          >
+            <Bell />
+          </Hanging>
+          {onLantern && (
+            <Hanging box={box} area={LANTERN_AREA} label="Фонарик: позвать домой" pressed={lanternLit} frames={LANTERN_TUG} duration={600} onPress={() => onLantern(!lanternLit)}>
+              <Lantern lit={lanternLit} />
+            </Hanging>
+          )}
+        </>
       )}
       {layout &&
         placed.map((p, i) => (
@@ -649,6 +679,7 @@ export function Enclosure({
               onTap={onAnimalTap}
               commanding={commanding}
               transforming={litCube !== null}
+              calling={lanternLit}
               selected={chosen?.kind === 'animal' && chosen.id === a.id}
               onSelect={() => toggle('animal', a.id)}
             />
@@ -663,40 +694,61 @@ function MaybeWanderer({ shown, ...props }: WandererProps & { shown: boolean }) 
   return shown ? <Wanderer {...props} /> : null;
 }
 
-/** Колокольчик внизу поляны: качается от каждого нажатия. */
-function ZooBell({ box, onPress }: { box: Box; onPress: () => void }) {
+function ZooBush({ box }: { box: Box }) {
+  const bush = bellBush(box);
+  return (
+    <div class="zoo-bush" style={{ left: `${bush.x}px`, top: `${bush.y}px`, width: `${bush.w}px`, height: `${bush.h}px`, zIndex: Math.round(bush.base) }}>
+      <BellBush />
+    </div>
+  );
+}
+
+/** Колокольчик звенит: раскачивается из стороны в сторону. */
+const BELL_SWING: Keyframe[] = [0, 24, -20, 15, -10, 5, 0].map((deg) => ({ transform: `rotate(${deg}deg)` }));
+/** Фонарик будто потянули за цепочку: чуть опускается и возвращается. Верх цепочки остаётся на ветке. */
+const LANTERN_TUG: Keyframe[] = [1, 1.04, 0.99, 1].map((s) => ({ transform: `scaleY(${s})` }));
+
+interface HangingProps {
+  box: Box;
+  /** Место кнопки в рисунке куста. */
+  area: typeof BELL_AREA;
+  label: string;
+  /** Включено ли (фонарик); у колокольчика нет. */
+  pressed?: boolean;
+  /** Движение от нажатия и сколько оно длится, мс. */
+  frames: Keyframe[];
+  duration: number;
+  onPress: () => void;
+  children: ComponentChildren;
+}
+
+/** Колокольчик или фонарик на ветке куста: двигается от каждого нажатия (frames). */
+function Hanging({ box, area, label, pressed, frames, duration, onPress, children }: HangingProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const bush = bellBush(box);
   const u = bush.w / BUSH.w;
   const press = () => {
-    ref.current?.querySelector('.zoo-bell-swing')?.animate(
-      [0, 24, -20, 15, -10, 5, 0].map((deg) => ({ transform: `rotate(${deg}deg)` })),
-      { duration: 1100, easing: 'ease-in-out' },
-    );
+    ref.current?.querySelector('.zoo-bell-swing')?.animate(frames, { duration, easing: 'ease-in-out' });
     onPress();
   };
   return (
-    <>
-      <div class="zoo-bush" style={{ left: `${bush.x}px`, top: `${bush.y}px`, width: `${bush.w}px`, height: `${bush.h}px`, zIndex: Math.round(bush.base) }}>
-        <BellBush />
-      </div>
-      <button
-        ref={ref}
-        class="zoo-bell"
-        type="button"
-        aria-label="Колокольчик"
-        style={{
-          left: `${bush.x + BELL_AREA.x * u}px`,
-          top: `${bush.y + BELL_AREA.y * u}px`,
-          width: `${BELL_AREA.w * u}px`,
-          height: `${BELL_AREA.h * u}px`,
-          zIndex: BELL_Z,
-        }}
-        onClick={press}
-      >
-        <Bell />
-      </button>
-    </>
+    <button
+      ref={ref}
+      class="zoo-bell"
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      style={{
+        left: `${bush.x + area.x * u}px`,
+        top: `${bush.y + area.y * u}px`,
+        width: `${area.w * u}px`,
+        height: `${area.h * u}px`,
+        zIndex: BELL_Z,
+      }}
+      onClick={press}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -735,6 +787,8 @@ interface WandererProps {
   commanding: boolean;
   /** Включён волшебный куб: нажатие — только onTap, само оно ни позу, ни сердечко не меняет. */
   transforming: boolean;
+  /** Горит фонарик: здоровый подпрыгивает и уходит домой (onTap), больной качает головой. */
+  calling: boolean;
   selected: boolean;
   onSelect: () => void;
 }
@@ -763,6 +817,7 @@ function Wanderer({
   onTap,
   commanding,
   transforming,
+  calling,
   selected,
   onSelect,
 }: WandererProps) {
@@ -1238,13 +1293,19 @@ function Wanderer({
     onTap?.(animal);
     if (transforming) return;
     if (commanding) onSelect();
+    if (calling && sick) {
+      hopRef.current?.animate(
+        [0, -7, 7, -6, 5, 0].map((x) => ({ transform: `translateX(${x}%)` })),
+        { duration: 650, easing: 'ease-in-out' },
+      );
+    }
     if (sick) return;
     // Жилец лежанки не встаёт: над ним ещё одно сердечко. Идущий в лежанку только подпрыгивает.
-    if (inBedRef.current) {
+    if (inBedRef.current && !calling) {
       addHeart();
       return;
     }
-    if (commanding || bed || phase || betweenRef.current !== null || Math.random() < 0.5) {
+    if (commanding || calling || bed || phase || betweenRef.current !== null || Math.random() < 0.5) {
       hopRef.current?.animate(
         [
           { transform: 'translateY(0) scale(1, 1)' },

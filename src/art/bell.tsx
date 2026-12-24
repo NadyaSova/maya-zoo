@@ -1,7 +1,8 @@
-// Куст у забора и колокольчик, который висит на цепочке на его ветке. SPEC.md, «Поляна и домики».
+// Куст у забора, на его ветках на цепочках висят колокольчик (справа) и фонарик (слева). SPEC.md, «Поляна и домики».
 // Рисунок куста — 320×250 (BUSH), стоит на траве у нижнего края. Колокольчик с цепочкой — отдельная картинка (кнопка)
 // поверх куста, её место в рисунке куста — BELL_AREA: с запасом вокруг, чтобы легко попасть пальцем.
-// Качаются только цепочка и колокольчик (class zoo-bell-swing).
+// Фонарик — такая же кнопка с другой стороны куста, LANTERN_AREA.
+// От нажатия двигаются только цепочка и то, что на ней висит (class zoo-bell-swing).
 
 const GOLD = '#ffd04d';
 const GOLD_LINE = '#b27a14';
@@ -12,8 +13,6 @@ const LEAF_LIGHT = '#7fc568';
 const LEAF_LINE = '#3f7f35';
 
 export const BUSH = { w: 320, h: 250 };
-export const BELL_AREA = { x: 169, y: 112, w: 88, h: 124 };
-
 /** Ветка — кривая Безье: начало, две опорные точки, конец; толщина; листья: доля длины и сторона (-1, 1; 0 — на конце). */
 interface Branch {
   at: readonly [number, number, number, number, number, number, number, number];
@@ -23,24 +22,34 @@ interface Branch {
 
 const both = (...shares: number[]) => shares.flatMap((t) => [[t, -1], [t, 1]] as const);
 
-/** Ветка и её отражение: куст симметричный. */
-function pair(b: Branch): Branch[] {
-  const [x0, y0, x1, y1, x2, y2, x3, y3] = b.at;
-  const w = BUSH.w;
-  const at: Branch['at'] = [w - x0, y0, w - x1, y1, w - x2, y2, w - x3, y3];
-  return [{ ...b, at, leaves: b.leaves.map(([t, side]) => [t, side === 0 ? 0 : side === 1 ? -1 : 1] as const) }, b];
+/** Угол между соседними ветками. */
+const STEP = 17;
+
+/**
+ * Обычная ветка куста: из общего корня под углом deg от вертикали, чуть выгнута вверх. Концы — на ровном куполе,
+ * а нижние ветки прогнуты вниз: сначала стелются у земли, потом поднимаются. Чем ниже ветка, тем сильнее.
+ * У соседних веток листья сдвинуты, чтобы не вставали рядами.
+ */
+function fan(deg: number): Branch {
+  const a = (deg * Math.PI) / 180;
+  const [x0, y0] = [160 + deg * 0.09, 240];
+  const [dx, dy] = [Math.sin(a) * 120, -36 - Math.cos(a) * 146];
+  const sag = Math.max(0, (Math.abs(deg) - 30) / 55);
+  const bow = -20 * Math.abs(Math.sin(a)) * (1 - sag) + 20 * sag;
+  const at: Branch['at'] = [x0, y0, x0 + dx * 0.3, y0 + dy * 0.36 + bow * 0.6, x0 + dx * 0.68, y0 + dy * 0.72 + bow, x0 + dx, y0 + dy - 22 * sag];
+  const leaves = [...(Math.round(Math.abs(deg) / STEP) % 2 ? both(0.33, 0.49, 0.65, 0.83) : both(0.4, 0.57, 0.74, 0.9)), [1, 0] as const];
+  /** Лист не должен уходить в землю. */
+  const aboveGround = ([t, side]: readonly [number, -1 | 0 | 1]) => {
+    const p = along(at, t);
+    return p.y + 31 * Math.sin(((p.deg + side * 52) * Math.PI) / 180) < 236;
+  };
+  return { at, width: 6, leaves: leaves.filter(aboveGround) };
 }
 
-/** От дальних к ближним. Последняя справа — та, на которой висит колокольчик. */
-const BRANCHES: readonly Branch[] = [
-  { at: [160, 240, 160, 190, 160, 116, 160, 52], width: 8, leaves: [...both(0.4, 0.52, 0.64, 0.76, 0.88), [1, 0]] },
-  ...pair({ at: [164, 240, 168, 190, 186, 126, 196, 64], width: 7, leaves: [...both(0.42, 0.55, 0.68, 0.8, 0.92), [1, 0]] }),
-  ...pair({ at: [166, 240, 176, 190, 204, 130, 232, 80], width: 7, leaves: [...both(0.42, 0.56, 0.7, 0.84), [1, 0]] }),
-  ...pair({ at: [168, 240, 186, 204, 222, 172, 268, 152], width: 7, leaves: [...both(0.42, 0.56, 0.7, 0.86), [1, 0]] }),
-  ...pair({ at: [168, 240, 188, 218, 226, 194, 274, 184], width: 7, leaves: [...both(0.44, 0.6, 0.76, 0.9), [1, 0]] }),
-  ...pair({ at: [168, 240, 188, 228, 218, 216, 254, 214], width: 6, leaves: [...both(0.5, 0.74), [1, 0]] }),
-  ...pair({ at: [167, 240, 180, 140, 210, 90, 276, 108], width: 8, leaves: [[0.4, 1], [0.5, -1], [0.62, -1], [0.74, -1], [0.87, -1], [0.87, 1], [1, 0]] }),
-];
+/** Ветка, у конца которой висит колокольчик, — обычная, из того же веера; фонарик — у её отражения. */
+const HANG_DEG = 3 * STEP;
+/** Веер симметричный: от средней ветки к крайним, крайние ближе всех. */
+const BRANCHES: readonly Branch[] = [fan(0), ...[1, 2, 3, 4, 5].flatMap((i) => [fan(-i * STEP), fan(i * STEP)])];
 
 /** Точка ветки и её направление в градусах. */
 function along([x0, y0, x1, y1, x2, y2, x3, y3]: Branch['at'], t: number) {
@@ -50,6 +59,37 @@ function along([x0, y0, x1, y1, x2, y2, x3, y3]: Branch['at'], t: number) {
   const dx = u * u * (x1 - x0) + 2 * u * t * (x2 - x1) + t * t * (x3 - x2);
   const dy = u * u * (y1 - y0) + 2 * u * t * (y2 - y1) + t * t * (y3 - y2);
   return { x, y, deg: (Math.atan2(dy, dx) * 180) / Math.PI };
+}
+
+/** Где висит колокольчик: на высоте конца ветки, на полширины фонарика (20) ближе к середине куста. Само место закрыто листьями. */
+const HOOK = { x: along(fan(HANG_DEG).at, 1).x - 20, y: along(fan(HANG_DEG).at, 1).y };
+/** Место кнопки в рисунке куста: верх цепочки (44, 6) — на ветке. */
+export const BELL_AREA = { x: HOOK.x - 44, y: HOOK.y - 6, w: 88, h: 124 };
+/** Отражение BELL_AREA: куст симметричный. */
+export const LANTERN_AREA = { ...BELL_AREA, x: BUSH.w - BELL_AREA.x - BELL_AREA.w };
+
+/** Лист: черешок в начале координат, растёт вправо. */
+function Leaf({ light }: { light: boolean }) {
+  return (
+    <>
+      <path d="M0 0 C7 -13 24 -13 34 0 C24 13 7 13 0 0 Z" fill={light ? LEAF_LIGHT : LEAF} stroke={LEAF_LINE} stroke-width={3} stroke-linejoin="round" />
+      <path d="M6 0 L24 0" stroke={LEAF_LINE} stroke-width={2} stroke-linecap="round" opacity={0.5} />
+    </>
+  );
+}
+
+/** Листья поверх верха цепочки: она уходит в листву. Не качаются. mirror — для фонарика. */
+function HookLeaves({ mirror = false }: { mirror?: boolean }) {
+  return (
+    <g transform={mirror ? `translate(${BELL_AREA.w} 0) scale(-1 1)` : undefined}>
+      <g transform="translate(30 14) rotate(-38) scale(0.92)">
+        <Leaf light={false} />
+      </g>
+      <g transform="translate(36 10) rotate(18) scale(0.92)">
+        <Leaf light />
+      </g>
+    </g>
+  );
 }
 
 function BranchArt({ at, width, leaves }: Branch) {
@@ -64,14 +104,25 @@ function BranchArt({ at, width, leaves }: Branch) {
         const p = along(at, t);
         return (
           <g key={i} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${(p.deg + side * 52).toFixed(1)}) scale(0.92)`}>
-            <path d="M0 0 C7 -13 24 -13 34 0 C24 13 7 13 0 0 Z" fill={i % 3 === 0 ? LEAF_LIGHT : LEAF} stroke={LEAF_LINE} stroke-width={3} stroke-linejoin="round" />
-            <path d="M6 0 L24 0" stroke={LEAF_LINE} stroke-width={2} stroke-linecap="round" opacity={0.5} />
+            <Leaf light={i % 3 === 0} />
           </g>
         );
       })}
     </g>
   );
 }
+
+/** Листья у корня: закрывают место, где сходятся ветки. Черешок (x, y) и поворот, правая половина; левая — отражение. От дальних к ближним. */
+const ROOT_LEAVES: readonly (readonly [number, number, number])[] = [
+  [164, 208, -72],
+  [180, 212, -48],
+  [196, 216, -78],
+  [168, 224, -100],
+  [178, 228, -38],
+  [204, 226, -22],
+  [163, 236, -62],
+  [176, 236, -14],
+];
 
 export function BellBush() {
   return (
@@ -80,31 +131,96 @@ export function BellBush() {
       {BRANCHES.map((b, i) => (
         <BranchArt key={i} {...b} />
       ))}
+      {ROOT_LEAVES.flatMap(([x, y, deg], i) =>
+        [-1, 1].map((side) => (
+          <g key={`${i}:${side}`} transform={`translate(${160 + side * (x - 160)} ${y}) rotate(${side === 1 ? deg : 180 - deg}) scale(0.92)`}>
+            <Leaf light={(i + (side === 1 ? 1 : 0)) % 3 === 0} />
+          </g>
+        )),
+      )}
     </svg>
   );
 }
 
+/** Колокольчик и фонарик вместе с цепочками чуть меньше своих рисунков: уменьшены от верха цепочки на ветке. */
+const HANG = 'translate(44 6) scale(0.88) translate(-44 -6)';
+
 /** Звенья цепочки: через одно — плашмя и ребром. */
 const LINKS = [10, 18, 26, 34, 42];
+
+/** Цепочка — цвета того, что на ней висит. thin — потоньше: тёмная с обычной толщиной выглядит тяжёлой. */
+function Chain({ color, line, thin = false }: { color: string; line: string; thin?: boolean }) {
+  const [outer, inner, rx] = thin ? [3.4, 1.3, 3.2] : [5, 1.8, 4];
+  return (
+    <>
+      {[line, color].map((stroke, layer) => (
+        <g key={stroke} fill="none" stroke={stroke} stroke-width={layer ? inner : outer}>
+          {LINKS.map((y, i) => (
+            <ellipse key={y} cx={44} cy={y} rx={i % 2 ? 0.8 : rx} ry={5.5} />
+          ))}
+        </g>
+      ))}
+    </>
+  );
+}
+
+const IRON = '#5b6b94';
+const IRON_LINE = '#2f3a59';
+
+/** Фонарик. lit — горит: стекло жёлтое, внутри огонёк, вокруг тёплое сияние (class zoo-lantern-glow). */
+export function Lantern({ lit }: { lit: boolean }) {
+  return (
+    <svg viewBox={`0 0 ${LANTERN_AREA.w} ${LANTERN_AREA.h}`} aria-hidden="true">
+      <defs>
+        <radialGradient id="lantern-glow">
+          <stop offset="0" stop-color="#fff2a0" stop-opacity={1} />
+          <stop offset="0.45" stop-color="#ffe066" stop-opacity={0.75} />
+          <stop offset="1" stop-color="#ffd23f" stop-opacity={0} />
+        </radialGradient>
+      </defs>
+      <g transform={HANG}>
+        <g class="zoo-bell-swing">
+          {lit && <circle class="zoo-lantern-glow" cx={44} cy={81} r={62} fill="url(#lantern-glow)" />}
+          <Chain color={IRON} line={IRON_LINE} thin />
+          <g transform="translate(44 45) scale(0.93) translate(-44 -45)" stroke={IRON_LINE} stroke-width={3.2} stroke-linejoin="round" stroke-linecap="round">
+            <circle cx={44} cy={50} r={5} fill="none" />
+            <path d="M26 69 L62 69 L58 105 L30 105 Z" fill={lit ? '#ffe36b' : '#dbe7ee'} />
+            {lit ? (
+              <path class="zoo-lantern-flame" d="M44 74 C52 84 54 90 51 96 C48 102 40 102 37 96 C34 90 38 84 44 74 Z" fill="#ff9d2e" stroke="#e0701a" stroke-width={2} />
+            ) : (
+              <path d="M44 90 L44 85" fill="none" stroke-width={2.5} />
+            )}
+            {lit ? (
+              <path class="zoo-lantern-flame" d="M44 86 C48 91 48 98 44 98 C40 98 40 91 44 86 Z" fill="#fff6c9" stroke="none" />
+            ) : (
+              <path d="M39 91 L49 91 L49 104 L39 104 Z" fill="#fffaf0" stroke-width={2} />
+            )}
+            <path d="M33 74 L35 93" fill="none" stroke="#ffffff" stroke-width={3.5} opacity={0.85} />
+            <path d="M20 69 C24 60 34 55 44 55 C54 55 64 60 68 69 Z" fill={IRON} />
+            <path d="M26 105 L62 105 L66 114 L22 114 Z" fill={IRON} />
+          </g>
+        </g>
+      </g>
+      <HookLeaves mirror />
+    </svg>
+  );
+}
 
 export function Bell() {
   return (
     <svg viewBox={`0 0 ${BELL_AREA.w} ${BELL_AREA.h}`} aria-hidden="true">
-      <g class="zoo-bell-swing">
-        {[GOLD_LINE, GOLD].map((color, layer) => (
-          <g key={color} fill="none" stroke={color} stroke-width={layer ? 1.8 : 5}>
-            {LINKS.map((y, i) => (
-              <ellipse key={y} cx={44} cy={y} rx={i % 2 ? 0.8 : 4} ry={5.5} />
-            ))}
+      <g transform={HANG}>
+        <g class="zoo-bell-swing">
+          <Chain color={GOLD} line={GOLD_LINE} />
+          <g transform="translate(44 45) scale(0.74) translate(-60 -19)" stroke={GOLD_LINE} stroke-linejoin="round">
+            <circle cx={60} cy={98} r={9} fill="#e39b22" stroke-width={3} />
+            <circle cx={60} cy={26} r={7} fill="none" stroke-width={4} />
+            <path d="M60 32 C82 32 86 52 88 72 C89 82 93 86 97 91 L23 91 C27 86 31 82 32 72 C34 52 38 32 60 32 Z" fill={GOLD} stroke-width={4} />
+            <path d="M44 50 C41 58 41 68 39 76" fill="none" stroke="#fff3c0" stroke-width={5} stroke-linecap="round" />
           </g>
-        ))}
-        <g transform="translate(44 45) scale(0.74) translate(-60 -19)" stroke={GOLD_LINE} stroke-linejoin="round">
-          <circle cx={60} cy={98} r={9} fill="#e39b22" stroke-width={3} />
-          <circle cx={60} cy={26} r={7} fill="none" stroke-width={4} />
-          <path d="M60 32 C82 32 86 52 88 72 C89 82 93 86 97 91 L23 91 C27 86 31 82 32 72 C34 52 38 32 60 32 Z" fill={GOLD} stroke-width={4} />
-          <path d="M44 50 C41 58 41 68 39 76" fill="none" stroke="#fff3c0" stroke-width={5} stroke-linecap="round" />
         </g>
       </g>
+      <HookLeaves />
     </svg>
   );
 }

@@ -3,7 +3,7 @@ import type { SpeciesId } from '../config/species';
 import { createInitialState } from '../model/state';
 import type { Animal, ZooState } from '../model/types';
 import { migrate } from '../storage/migrate';
-import { BELL_COUNT, houseContents, houseSpecies, MEADOW_LIMIT, onMeadow, releaseFromHouse, ringBell, trimMeadow } from './meadow';
+import { BELL_COUNT, houseContents, houseSpecies, MEADOW_LIMIT, onMeadow, releaseFromHouse, ringBell, sendHome, trimMeadow } from './meadow';
 import { createRng } from './rng';
 
 const FIRST = new Date(2026, 11, 1, 10).getTime();
@@ -109,6 +109,27 @@ describe('ringBell', () => {
       expect(outside(s)).toHaveLength(20);
       expect(s.animals).toHaveLength(50);
     }
+  });
+});
+
+describe('sendHome', () => {
+  it('здоровый уходит в домик, остальных это не трогает', () => {
+    const before = zoo(5, 1, 3);
+    const s = sendHome(before, 'o2', NOW);
+    expect(wentHome(s)).toEqual(['o2']);
+    expect(cameOut(s)).toEqual([]);
+    expect(s.animals.find((a) => a.id === 'o2')).toMatchObject({ releasedAt: null, housedAt: NOW });
+    expect(migrate(s)).toEqual(s);
+  });
+
+  it('больной, уже сидящий в домике и неизвестный — ничего не меняется', () => {
+    const s = zoo(5, 1, 3);
+    for (const id of ['s0', 'h0', 'nobody']) expect(sendHome(s, id, NOW)).toBe(s);
+  });
+
+  it('отправленного может снова выпустить колокольчик', () => {
+    const s = sendHome(zoo(5, 0, 0), 'o2', NOW);
+    expect(outside(ringBell(s, NOW + 1, createRng(1)))).toContain('o2');
   });
 });
 

@@ -264,7 +264,7 @@ body {
   }
 }
 
-/* Домик вида (Enclosure.tsx, src/art/house.tsx) и колокольчик (src/art/bell.tsx) */
+/* Домик вида (Enclosure.tsx, src/art/house.tsx), колокольчик и фонарик (src/art/bell.tsx; у фонарика тоже класс zoo-bell) */
 .zoo-house,
 .zoo-bell {
   position: absolute;
@@ -289,7 +289,7 @@ body {
   overflow: visible;
 }
 
-/* Куст, на ветке которого висит колокольчик: украшение, нажатия не ловит */
+/* Куст, на ветках которого висят колокольчик и фонарик: украшение, нажатия не ловит */
 .zoo-bush {
   position: absolute;
   pointer-events: none;
@@ -307,6 +307,57 @@ body {
 
 .zoo-bell-swing {
   transform-origin: 44px 6px; /* верх цепочки на ветке */
+}
+
+/* Фонарик горит: сияние разливается от огонька, потом дышит. Оно шире кнопки и не должно ловить нажатия на соседей */
+.zoo-lantern-glow {
+  pointer-events: none;
+  transform-origin: 44px 81px;
+  animation:
+    lantern-bloom 0.9s ease-out,
+    lantern-glow 1.8s ease-in-out 0.9s infinite alternate;
+}
+
+/* Огонёк вырастает от свечи */
+.zoo-lantern-flame {
+  transform-origin: 44px 101px;
+  animation: lantern-flame 0.6s ease-out;
+}
+
+@keyframes lantern-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  to {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+}
+
+@keyframes lantern-flame {
+  from {
+    transform: scale(0.1);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes lantern-glow {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .zoo-house-door {

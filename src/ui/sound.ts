@@ -119,6 +119,16 @@ const BELL_NOTES: readonly Note[] = [
   [1568.0, 0.44, 0.9],
 ];
 
+/** Фонарик загорелся: две тихие ноты вниз, «пора домой». */
+const LANTERN_NOTES: readonly Note[] = [
+  [659.25, 0, 0.3],
+  [523.25, 0.2, 0.6],
+];
+
+export function playLanternSound(): void {
+  playNotes(LANTERN_NOTES, 'sine', 0.35);
+}
+
 export function playBellSound(): void {
   playNotes(BELL_NOTES, 'sine', 0.35);
 }

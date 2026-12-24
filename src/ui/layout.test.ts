@@ -25,6 +25,7 @@ import {
   isClear,
   isWayClear,
   layoutAnimals,
+  meadowLoad,
   MIN_SIZE,
   placeIn,
   shareIn,
@@ -132,6 +133,27 @@ describe('layoutAnimals', () => {
   it('дома не ниже поля', () => {
     const box = { w: 1000, h: 681 };
     for (const h of layoutAnimals(randomPlaces(30, 7), box).homes) expect(h.y).toBeLessThanOrEqual(box.h - 34);
+  });
+});
+
+describe('meadowLoad: размер зависит от зоопарка, а не от того, кто гуляет', () => {
+  const zoo = (n: number, sick = 0) => Array.from({ length: n }, (_, i) => ({ scale: i % 2 ? 1.5 : 1, sick: i < sick }));
+
+  it('не больше полной поляны; больные сверх лимита считаются', () => {
+    expect(meadowLoad([])).toBe(0);
+    expect(meadowLoad(zoo(10))).toBeCloseTo(10 * 1.625);
+    expect(meadowLoad(zoo(50))).toBeCloseTo(20 * 1.625);
+    expect(meadowLoad(zoo(50, 30))).toBeCloseTo(30 * 1.625);
+  });
+
+  it('зверьки ушли домой — размер, лежанки и куб те же', () => {
+    const load = meadowLoad(zoo(30));
+    const at = (n: number) => layoutAnimals(randomPlaces(20, 3).slice(0, n), BOX, [{ x: 0.2, y: 0.8 }], [{ x: 0.8, y: 0.9 }], load);
+    const full = at(20);
+    for (const n of [19, 10, 0]) {
+      const { size, beds, cubes } = at(n);
+      expect({ size, beds, cubes }).toEqual({ size: full.size, beds: full.beds, cubes: full.cubes });
+    }
   });
 });
 

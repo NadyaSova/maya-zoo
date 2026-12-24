@@ -26,7 +26,7 @@ import {
   undoLastReward,
   walkModeOn,
 } from './logic/rules';
-import { releaseFromHouse, ringBell } from './logic/meadow';
+import { releaseFromHouse, ringBell, sendHome } from './logic/meadow';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, AnimalLook, DayKey, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
@@ -43,7 +43,7 @@ import { MedkitButton } from './ui/MedkitButton';
 import { Scene, type SceneAnimal, type SceneType } from './ui/Scene';
 import { SettingsGear } from './ui/SettingsGear';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { playAdoptSound, playBedSound, playBellSound, playCubeSound, playFinishMelody, playHealSound, playMedicineSound, playPuffSound, unlockAudio } from './ui/sound';
+import { playAdoptSound, playBedSound, playBellSound, playCubeSound, playFinishMelody, playHealSound, playLanternSound, playMedicineSound, playPuffSound, unlockAudio } from './ui/sound';
 import { TasksPanel } from './ui/TasksPanel';
 import { TimerScreen } from './ui/TimerScreen';
 import { UndoButton } from './ui/UndoButton';
@@ -131,6 +131,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   const [healMode, setHealMode] = useState(false);
   /** Включённый волшебный куб (id приза): нажатие на зверька превращает его. Вместе с режимом лечения не бывает. */
   const [cubeId, setCubeId] = useState<string | null>(null);
+  /** Фонарик горит: нажатие на зверька отправляет его в домик. Вместе с режимом лечения и включённым кубом не бывает. */
+  const [lanternLit, setLanternLit] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Открытое окно домика. */
   const [houseOpen, setHouseOpen] = useState<SpeciesId | null>(null);
@@ -178,6 +180,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     };
     setHealMode(false);
     setCubeId(null);
+    setLanternLit(false);
     setHouseOpen(null);
     setScenes((q) => [...q, item]);
   }
@@ -305,6 +308,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   function onCube(id: string | null) {
     if (justClosed()) return;
     unlockAudio();
+    if (id) setLanternLit(false);
     setCubeId(id);
   }
 
@@ -324,6 +328,11 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   /** Нажатие на зверька. В режиме лечения больной лечится, нажатие на здорового — выход из режима. */
   function onAnimalTap(animal: Animal) {
     if (cubeId) return onTransform(animal);
+    if (lanternLit) {
+      // Больной остаётся (sendHome его не трогает), головой качает Enclosure.
+      if (!justClosed()) void commit(sendHome(stateRef.current, animal.id, clock.now()));
+      return;
+    }
     if (!healMode || justClosed()) return;
     const s = stateRef.current;
     // Зверёк из вольера мог устареть: берём его из текущего состояния.
@@ -372,6 +381,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   function onHouse(species: SpeciesId) {
     if (justClosed()) return;
     setHealMode(false);
+    setLanternLit(false);
     setHouseOpen(species);
   }
 
@@ -388,7 +398,20 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     unlockAudio();
     playBellSound();
     setHealMode(false);
+    setLanternLit(false);
     void commit(ringBell(stateRef.current, clock.now(), Math.random));
+  }
+
+  /** Фонарик зажгли или погасили. */
+  function onLantern(lit: boolean) {
+    if (justClosed()) return;
+    unlockAudio();
+    if (lit) {
+      playLanternSound();
+      setHealMode(false);
+      setCubeId(null);
+    }
+    setLanternLit(lit);
   }
 
   function onOpenSettings() {
@@ -441,12 +464,15 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   }
 
   /**
-   * В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. Волшебный куб выключает
-   * нажатие вне вольера; что значит нажатие в вольере, решает Enclosure.
+   * В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. Волшебный куб и фонарик
+   * выключает нажатие вне вольера; что значит нажатие в вольере, решает Enclosure.
    */
   function onScreenPointerDown(e: PointerEvent) {
     const target = e.target as Element | null;
-    if (cubeId && !target?.closest('.enclosure')) setCubeId(null);
+    if (!target?.closest('.enclosure')) {
+      setCubeId(null);
+      setLanternLit(false);
+    }
     if (!healMode) return;
     if (target?.closest('.zoo-animal, .medkit-btn')) return;
     setHealMode(false);
@@ -527,6 +553,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         onCube={onCube}
         onHouse={onHouse}
         onBell={onBell}
+        lanternLit={lanternLit}
+        onLantern={onLantern}
         covered={scenes.length > 0 || settingsOpen || timer !== null}
       />
       {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}

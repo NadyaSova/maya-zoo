@@ -7,6 +7,7 @@
 
 import { BUSH } from '../art/bell';
 import { BED, CUBE } from '../art/points';
+import { MEADOW_LIMIT } from '../logic/meadow';
 import type { Rng } from '../logic/rng';
 
 export interface Box {
@@ -112,6 +113,17 @@ export function animalSize(count: number, box: Box): number {
   const big = clamp(Math.min(box.w - 2 * (box.side ?? 0), box.h) * 0.22, MIN_SIZE, MAX_SIZE);
   if (count <= ROOMY) return Math.round(big);
   return Math.max(MIN_SIZE, Math.round(big * Math.sqrt(ROOMY / count)));
+}
+
+/**
+ * Сколько места на поляне занимают зверьки, в «хомяках», — по всему зоопарку, а не по тем, кто сейчас гуляет: столько,
+ * сколько выходит на полную поляну. Иначе от каждого, кто ушёл домой или вышел, менялся бы размер всех зверьков,
+ * а лежанки и куб сдвигались бы и подпрыгивали. Больных может быть больше MEADOW_LIMIT, и все они на поляне.
+ */
+export function meadowLoad(zoo: readonly { scale: number; sick: boolean }[]): number {
+  if (zoo.length === 0) return 0;
+  const out = Math.min(zoo.length, Math.max(MEADOW_LIMIT, zoo.filter((a) => a.sick).length));
+  return (zoo.reduce((sum, a) => sum + a.scale ** 2, 0) / zoo.length) * out;
 }
 
 export function fieldFor(box: Box, size: number): Field {
@@ -344,14 +356,16 @@ export function walkTarget(from: Point, reach: number, f: Field, rng: Rng, fits:
  * scale — во сколько раз зверёк крупнее хомяка (по умолчанию 1).
  * beds, cubes — места поставленных лежанок и кубов (доли 0..1 их полей). Они раздвигаются только между собой,
  * дома зверьков — от них (лежанка — неподвижный сосед размера BED_SPOT, куб — CUBE_SPOT).
+ * animalLoad — сколько места занимают зверьки (meadowLoad); по умолчанию — те, что в списке.
  */
 export function layoutAnimals(
   animals: readonly { x: number; y: number; scale?: number }[],
   box: Box,
   beds: readonly { x: number; y: number }[] = [],
   cubes: readonly { x: number; y: number }[] = [],
+  animalLoad = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0),
 ): Layout {
-  const load = animals.reduce((sum, a) => sum + (a.scale ?? 1) ** 2, 0) + beds.length * BED_LOAD + cubes.length * CUBE_SPOT ** 2;
+  const load = animalLoad + beds.length * BED_LOAD + cubes.length * CUBE_SPOT ** 2;
   const size = animalSize(load, box);
   const field = fieldFor(box, size);
   const fields = animals.map((a) => (a.scale && a.scale !== 1 ? fieldFor(box, size * a.scale) : field));

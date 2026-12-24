@@ -76,6 +76,13 @@ export function ringBell(state: ZooState, now: number, rng: Rng): ZooState {
   return { ...state, animals: bringOut(state.animals, new Set(out.map((a) => a.id)), now) };
 }
 
+/** Фонарик: зверёк уходит с поляны в свой домик. Больной не уходит; кто уже в домике — ничего не меняется. */
+export function sendHome(state: ZooState, animalId: string, now: number): ZooState {
+  const animal = state.animals.find((a) => a.id === animalId);
+  if (!animal || animal.sick || !onMeadow(animal)) return state;
+  return { ...state, animals: state.animals.map((a) => (a === animal ? { ...a, releasedAt: null, housedAt: now } : a)) };
+}
+
 /**
  * Расселяет зоопарк, который был до домиков: все больные — на поляну, свободные места — случайным здоровым,
  * остальные — в домики. Время у каждого своё (на миллисекунду раньше соседа), чтобы дальше они менялись
