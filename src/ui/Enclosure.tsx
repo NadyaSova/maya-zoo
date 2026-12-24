@@ -168,7 +168,7 @@ export interface EnclosureProps {
   onPlacePrize?: (prize: Prize, x: number, y: number) => void;
   /** Включённый волшебный куб (id приза) или null. */
   cubeId?: string | null;
-  /** Куб включили (id) или выключили (null): нажатием на него или мимо зверьков. */
+  /** Куб включили (id) или выключили (null) нажатием на него. */
   onCube?: (id: string | null) => void;
   /** Нажали на домик. */
   onHouse?: (species: SpeciesId) => void;
@@ -286,8 +286,8 @@ export function Enclosure({
   const cubes = standing.filter((p): p is CubePrize => p.kind === 'cube');
   /** Приз, который ждёт, куда его поставят: нажатие на траву ставит его (не в режиме лечения). */
   const waiting = prizes.find((p) => p.x === null && !hiddenIds.has(p.id)) ?? null;
-  /** Включённый куб: нажатие на зверька превращает его. */
-  const litCube = healMode || waiting ? null : (cubes.find((p) => p.id === cubeId) ?? null);
+  /** Включённый куб: нажатие на зверька превращает его. В режиме лечения не действует и не светится. */
+  const litCube = healMode ? null : (cubes.find((p) => p.id === cubeId) ?? null);
   const commanding = walkMode && !healMode && !litCube && !lanternLit;
   /** Выбранный в режиме прогулки зверёк или лежанка: следующее нажатие на траву отведёт его туда. */
   const [selected, setSelected] = useState<Choice | null>(null);
@@ -579,7 +579,7 @@ export function Enclosure({
 
   /**
    * Нажатие на траву (не на зверька и не на приз). Горит фонарик — он гаснет, и больше ничего. Ждёт приз — он встаёт сюда (лежанка — точкой на подушке).
-   * Включён куб — он выключается, а в режиме прогулки переезжает сюда. Иначе выбран зверёк — туда встанут его лапы; выбрана лежанка — она переезжает сюда.
+   * Включён куб — он остаётся включённым, а в режиме прогулки переезжает сюда. Иначе выбран зверёк — туда встанут его лапы; выбрана лежанка — она переезжает сюда.
    */
   const onLawnDown = (e: PointerEvent) => {
     if (!layout || healMode || (e.target as Element | null)?.closest('.zoo-animal, .zoo-bed, .zoo-cube, .zoo-house, .zoo-bell')) return;
@@ -599,9 +599,7 @@ export function Enclosure({
       return;
     }
     if (litCube) {
-      if (nearAnimal(ref.current!, e)) return;
-      if (walkMode) placeHere(litCube);
-      onCube?.(null);
+      if (walkMode && !nearAnimal(ref.current!, e)) placeHere(litCube);
       return;
     }
     if (!chosen) return;
@@ -645,10 +643,7 @@ export function Enclosure({
             type="button"
             aria-label={`Домик: ${findSpecies(species)?.title}`}
             style={{ left: `${house.x}px`, top: `${house.y}px`, width: `${house.w}px`, height: `${house.w}px`, zIndex: Math.round(house.door.y) - 1 }}
-            onClick={() => {
-              if (litCube) onCube?.(null);
-              onHouse?.(species);
-            }}
+            onClick={() => onHouse?.(species)}
           >
             <House species={species} side={house.side} winter={winter} newYear={newYear} />
           </button>
@@ -663,10 +658,7 @@ export function Enclosure({
             label="Колокольчик"
             frames={BELL_SWING}
             duration={1100}
-            onPress={() => {
-              if (litCube) onCube?.(null);
-              onBell();
-            }}
+            onPress={onBell}
           >
             <Bell bow={newYear} />
           </Hanging>
@@ -698,7 +690,8 @@ export function Enclosure({
             k={k * CUBE_SIZE}
             // Точка зверька — на 11 единиц ниже лап (liftOf), у куба — на траве: сравниваем на одной высоте.
             z={Math.round(layout.cubes[i]!.y + liftOf('hamster', layout.size))}
-            selectable={!healMode && !waiting}
+            // Пока приз ждёт места, включить куб нельзя, а погасить горящий можно.
+            selectable={!healMode && (!waiting || litCube?.id === p.id)}
             lit={litCube?.id === p.id}
             onPress={() => onCube?.(litCube?.id === p.id ? null : p.id)}
           />

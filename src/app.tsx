@@ -130,7 +130,10 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   const sceneKey = useRef(0);
   const sceneClosedAt = useRef(0);
   const [healMode, setHealMode] = useState(false);
-  /** Включённый волшебный куб (id приза): нажатие на зверька превращает его. Вместе с режимом лечения не бывает. */
+  /**
+   * Включённый волшебный куб (id приза): нажатие на зверька превращает его. Гаснет только от нажатия на куб
+   * или от фонарика. Режим лечения его не гасит, а приостанавливает: пока он идёт, нажатие на зверька лечит.
+   */
   const [cubeId, setCubeId] = useState<string | null>(null);
   /** Фонарик горит: нажатие на зверька отправляет его в домик. Вместе с режимом лечения и включённым кубом не бывает. */
   const [lanternLit, setLanternLit] = useState(false);
@@ -180,7 +183,6 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
       hideId,
     };
     setHealMode(false);
-    setCubeId(null);
     setLanternLit(false);
     setHouseOpen(null);
     setScenes((q) => [...q, item]);
@@ -328,7 +330,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   /** Нажатие на зверька. В режиме лечения больной лечится, нажатие на здорового — выход из режима. */
   function onAnimalTap(animal: Animal) {
-    if (cubeId) return onTransform(animal);
+    if (cubeId && !healMode) return onTransform(animal);
     if (lanternLit) {
       // Больной остаётся (sendHome его не трогает), головой качает Enclosure.
       if (!justClosed()) void commit(sendHome(stateRef.current, animal.id, clock.now()));
@@ -465,15 +467,12 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   }
 
   /**
-   * В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. Волшебный куб и фонарик
-   * выключает нажатие вне вольера; что значит нажатие в вольере, решает Enclosure.
+   * В режиме лечения нажатие мимо больного зверька и мимо аптечки — выход из режима. Фонарик
+   * выключает нажатие вне вольера, волшебный куб — нет; что значит нажатие в вольере, решает Enclosure.
    */
   function onScreenPointerDown(e: PointerEvent) {
     const target = e.target as Element | null;
-    if (!target?.closest('.enclosure')) {
-      setCubeId(null);
-      setLanternLit(false);
-    }
+    if (!target?.closest('.enclosure')) setLanternLit(false);
     if (!healMode) return;
     if (target?.closest('.zoo-animal, .medkit-btn')) return;
     setHealMode(false);
