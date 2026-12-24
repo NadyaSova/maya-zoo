@@ -17,8 +17,11 @@ export type PrizeKind = (typeof PRIZES)[number]['id'];
 /** Приз даёт новый зверёк, после которого зверьков стало 25, 50, 75… */
 export const PRIZE_EVERY = 25;
 
-/** Каким по счёту призом за зверьков приходит волшебный куб: третьим — с 75-м зверьком. Все остальные призы — лежанки. */
-export const CUBE_PRIZE_NUMBER = 3;
+/**
+ * Каким по счёту призом за зверьков приходит волшебный куб (3 — с 75-м зверьком, 4 — со 100-м). Все остальные призы — лежанки.
+ * null — куб выключен: за зверьков приходят только лежанки. Чтобы включить, поставить номер приза, который ещё не выдан.
+ */
+export const CUBE_PRIZE_NUMBER: number | null = null;
 
 export function isPrizeKind(x: unknown): x is PrizeKind {
   return typeof x === 'string' && PRIZES.some((p) => p.id === x);

@@ -919,7 +919,7 @@ describe('призы за каждые 25 зверьков', () => {
       expect(newBedLook([bed('strawberry', null)], rng(seed))).toBe('royal');
       expect(newBedLook([bed('royal'), bed('strawberry'), bed('royal')], rng(seed))).toBe('strawberry');
     }
-    // Призы подряд: после каждого разница между видами лежанок не больше 1. Третий приз — куб, он не считается.
+    // Призы подряд: после каждого разница между видами лежанок не больше 1.
     let s = zoo(24);
     for (let i = 0; i < 8; i++) {
       const r = homework({ ...s, completions: [], animals: [...s.animals, ...Array.from({ length: 24 }, (_, j) => animal(1000 + i * 24 + j))] }, now + 1000 * i, i + 1);
@@ -928,7 +928,7 @@ describe('призы за каждые 25 зверьков', () => {
       const count = (look: BedLook) => s.prizes.filter((p) => p.look === look).length;
       expect(Math.abs(count('royal') - count('strawberry'))).toBeLessThanOrEqual(1);
     }
-    expect(s.prizes.map((p) => p.kind)).toEqual(['bed', 'bed', 'cube', 'bed', 'bed', 'bed', 'bed', 'bed']);
+    expect(s.prizes.map((p) => p.kind)).toEqual(Array(8).fill('bed'));
     expect(migrate(s)).toEqual(s);
   });
 });
@@ -939,32 +939,36 @@ describe('волшебный куб', () => {
   const bed = (id: string, completionId: string | null): Prize => ({ id, kind: 'bed', look: 'royal', completionId, createdAt: FIRST, x: 0.5, y: 0.5 });
   const twoBeds = [bed('p1', 'c1'), bed('p2', 'c2')];
 
-  it('третий приз (75-й зверёк) — куб, при любом rng; 50-й и 100-й — лежанки', () => {
+  it('куб выключен: 50-й, 75-й и 100-й зверёк приносят лежанки, при любом rng', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const r = homework({ ...zoo(74), prizes: twoBeds }, now, seed);
-      expect(r.prize).toMatchObject({ kind: 'cube', look: null, x: null, y: null, completionId: r.state.completions[0]!.id });
+      expect(r.prize).toMatchObject({ kind: 'bed', x: null, y: null, completionId: r.state.completions[0]!.id });
       expect(migrate(r.state)).toEqual(r.state);
       expect(homework({ ...zoo(49), prizes: [twoBeds[0]!] }, now, seed).prize?.kind).toBe('bed');
       expect(homework({ ...zoo(99), prizes: r.state.prizes }, now, seed).prize?.kind).toBe('bed');
     }
   });
 
-  it('на 73-м и 74-м куба ещё нет; отладочные призы очередь не сдвигают', () => {
+  it('на 73-м и 74-м приза ещё нет; включённый куб приходит под своим номером, отладочные призы очередь не сдвигают', () => {
     expect(homework({ ...zoo(72), prizes: twoBeds }).prize).toBeNull();
     expect(homework({ ...zoo(73), prizes: twoBeds }).prize).toBeNull();
     const debug: Prize = { id: 'p-debug', kind: 'cube', look: null, completionId: null, createdAt: FIRST, x: null, y: null };
-    expect(nextPrizeKind([debug])).toBe('bed');
-    expect(nextPrizeKind([bed('p0', null), twoBeds[0]!])).toBe('bed');
-    expect(nextPrizeKind([debug, ...twoBeds])).toBe('cube');
+    expect(nextPrizeKind([debug], 3)).toBe('bed');
+    expect(nextPrizeKind([bed('p0', null), twoBeds[0]!], 3)).toBe('bed');
+    expect(nextPrizeKind([debug, ...twoBeds], 3)).toBe('cube');
+    expect(nextPrizeKind([...twoBeds, bed('p3', 'c3')], 3)).toBe('bed');
+    expect(nextPrizeKind([...twoBeds, bed('p3', 'c3')], 4)).toBe('cube');
+    expect(nextPrizeKind(twoBeds, null)).toBe('bed');
   });
 
-  it('отмена 75-го зверька убирает куб, следующий зверёк снова его приносит; превращённые остаются', () => {
+  it('отмена зверька, который принёс куб, убирает куб, следующий зверёк снова приносит приз; превращённые остаются', () => {
     const r = homework({ ...zoo(74), prizes: twoBeds });
-    const used = toggleBlocky(placePrize(r.state, r.prize!.id, 0.3, 0.6), 'a3');
+    const cube: Prize = { ...r.prize!, kind: 'cube', look: null };
+    const used = toggleBlocky(placePrize({ ...r.state, prizes: [...twoBeds, cube] }, cube.id, 0.3, 0.6), 'a3');
     const undone = undoLastReward(used, now + 1000);
     expect(undone.prizes).toEqual(twoBeds);
     expect(undone.animals.find((a) => a.id === 'a3')?.blocky).toBe(true);
-    expect(homework(undone, now + 2000, 3).prize?.kind).toBe('cube');
+    expect(homework(undone, now + 2000, 3).prize).not.toBeNull();
   });
 
   it('превращает только того, на кого нажали, и обратно; больного тоже', () => {

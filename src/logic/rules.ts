@@ -223,9 +223,9 @@ function earnedPrizes(prizes: readonly Prize[]): number {
   return prizes.filter((p) => p.completionId !== null).length;
 }
 
-/** Каким будет следующий приз за зверьков: третий (75-й зверёк) — волшебный куб, остальные — лежанки. */
-export function nextPrizeKind(prizes: readonly Prize[]): PrizeKind {
-  return earnedPrizes(prizes) + 1 === CUBE_PRIZE_NUMBER ? 'cube' : 'bed';
+/** Каким будет следующий приз за зверьков: приз номер cubeNumber — волшебный куб (null — куб выключен), остальные — лежанки. */
+export function nextPrizeKind(prizes: readonly Prize[], cubeNumber: number | null = CUBE_PRIZE_NUMBER): PrizeKind {
+  return earnedPrizes(prizes) + 1 === cubeNumber ? 'cube' : 'bed';
 }
 
 /**
