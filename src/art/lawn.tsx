@@ -4,7 +4,7 @@
 // Места заданы в долях вольера: left/top — точка, где предмет стоит (середина нижнего края), width — доля ширины.
 
 import type { ComponentChildren } from 'preact';
-import { BushWinter, RockSnow, WinterFence } from './winter';
+import { BushWinter, RockSnow, Sparkles, WinterFence } from './winter';
 
 const WOOD = '#e2ad6f';
 const WOOD_DARK = '#a8703e';
@@ -51,11 +51,13 @@ const FLOWERS: (Place & { petals: string })[] = [
   { left: 20, top: 76, width: 2, petals: '#ffffff' },
 ];
 
-export function Lawn({ winter = false }: { winter?: boolean }) {
+/** newYear — на снегу искорки. */
+export function Lawn({ winter = false, newYear = false }: { winter?: boolean; newYear?: boolean }) {
   return (
     <div class="lawn" aria-hidden="true">
       <Fence />
       {winter && <WinterFence />}
+      {newYear && <Sparkles />}
       {!winter &&
         TUFTS.map((p, i) => (
           <Item key={`t${i}`} place={p} viewBox="0 0 40 30">

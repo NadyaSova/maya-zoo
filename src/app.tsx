@@ -27,7 +27,7 @@ import {
   walkModeOn,
 } from './logic/rules';
 import { releaseFromHouse, ringBell, sendHome } from './logic/meadow';
-import { isWinter } from './logic/season';
+import { isNewYear, isWinter } from './logic/season';
 import { cancelTimer, catchUp, startTimer } from './logic/timer';
 import type { Animal, AnimalLook, DayKey, Prize, Reward, ZooState } from './model/types';
 import { setUpdateGuard } from './pwa';
@@ -558,6 +558,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         onLantern={onLantern}
         covered={scenes.length > 0 || settingsOpen || timer !== null}
         winter={isWinter(now)}
+        newYear={isNewYear(now)}
       />
       {walking && walkUntil !== null && <WalkBadge minutes={Math.ceil((walkUntil - now) / 60_000)} />}
 

@@ -4,7 +4,7 @@
 // Фонарик — такая же кнопка с другой стороны куста, LANTERN_AREA.
 // От нажатия двигаются только цепочка и то, что на ней висит (class zoo-bell-swing).
 
-import { BellBushWinter } from './winter';
+import { BellBushWinter, Bow } from './winter';
 
 const GOLD = '#ffd04d';
 const GOLD_LINE = '#b27a14';
@@ -80,8 +80,9 @@ function Leaf({ light }: { light: boolean }) {
   );
 }
 
-/** Листья поверх верха цепочки: она уходит в листву. Не качаются. mirror — для фонарика. */
-function HookLeaves({ mirror = false }: { mirror?: boolean }) {
+/** Листья поверх верха цепочки: она уходит в листву. Не качаются. mirror — для фонарика. bow — висит на ёлке: вместо листьев бант. */
+function HookLeaves({ mirror = false, bow }: { mirror?: boolean; bow: boolean }) {
+  if (bow) return <Bow transform="translate(44 9) scale(0.62)" />;
   return (
     <g transform={mirror ? `translate(${BELL_AREA.w} 0) scale(-1 1)` : undefined}>
       <g transform="translate(30 14) rotate(-38) scale(0.92)">
@@ -172,7 +173,7 @@ const IRON = '#5b6b94';
 const IRON_LINE = '#2f3a59';
 
 /** Фонарик. lit — горит: стекло жёлтое, внутри огонёк, вокруг тёплое сияние (class zoo-lantern-glow). */
-export function Lantern({ lit }: { lit: boolean }) {
+export function Lantern({ lit, bow = false }: { lit: boolean; bow?: boolean }) {
   return (
     <svg viewBox={`0 0 ${LANTERN_AREA.w} ${LANTERN_AREA.h}`} aria-hidden="true">
       <defs>
@@ -205,12 +206,12 @@ export function Lantern({ lit }: { lit: boolean }) {
           </g>
         </g>
       </g>
-      <HookLeaves mirror />
+      <HookLeaves mirror bow={bow} />
     </svg>
   );
 }
 
-export function Bell() {
+export function Bell({ bow = false }: { bow?: boolean }) {
   return (
     <svg viewBox={`0 0 ${BELL_AREA.w} ${BELL_AREA.h}`} aria-hidden="true">
       <g transform={HANG}>
@@ -224,7 +225,7 @@ export function Bell() {
           </g>
         </g>
       </g>
-      <HookLeaves />
+      <HookLeaves bow={bow} />
     </svg>
   );
 }

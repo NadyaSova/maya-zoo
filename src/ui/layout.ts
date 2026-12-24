@@ -3,11 +3,11 @@
 // Размер — у хомяка (size); зверёк другого вида крупнее в scale раз (src/config/species.ts, size): ему нужно
 // больше места до соседей и больше запаса до краёв вольера.
 // Слева и справа от поляны — колонки домиков (Box.side): поля зверьков, лежанок и куба туда не заходят.
-// Лежанки, волшебный куб, колокольчик и зимой снеговик — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
+// Лежанки, волшебный куб, колокольчик, зимой снеговик и в Новый год санки — неподвижные соседи: дома зверьков раздвигаются от них, прогулки на них не попадают.
 
 import { BUSH } from '../art/bell';
 import { BED, CUBE } from '../art/points';
-import { SNOWMAN } from '../art/winter';
+import { SLED, SNOWMAN } from '../art/winter';
 import { MEADOW_LIMIT } from '../logic/meadow';
 import type { Rng } from '../logic/rng';
 
@@ -20,6 +20,8 @@ export interface Box {
   bell?: number;
   /** Зима: на поляне стоит снеговик. По умолчанию его нет. */
   snowman?: boolean;
+  /** Новый год: вместо куста — ёлка с подарками, слева от неё санки. */
+  newYear?: boolean;
 }
 
 export interface Point {
@@ -63,6 +65,8 @@ export interface Layout {
   bell: Spot | null;
   /** Снеговик как неподвижный сосед; null — его нет. */
   snowman: Spot | null;
+  /** Санки как неподвижный сосед; null — их нет. */
+  sled: Spot | null;
 }
 
 /**
@@ -194,7 +198,9 @@ export function bellBush(box: Box): { x: number; y: number; w: number; h: number
 export function bellSpot(box: Box, size: number): Spot | null {
   if (!box.bell) return null;
   const bush = bellBush(box);
-  return { x: box.w / 2, y: bush.base - bush.h * 0.1, s: (bush.w * 0.8) / (size * GAP_X) };
+  // Подарки у ёлки шире куста
+  const w = bush.w * (box.newYear ? 1 : 0.8);
+  return { x: box.w / 2, y: bush.base - bush.h * 0.1, s: w / (size * GAP_X) };
 }
 
 /** Снеговик — справа от куста, под забором: левый верхний угол и размер рисунка, base — где он стоит на снегу. */
@@ -216,6 +222,21 @@ export function snowmanSpot(box: Box, size: number): Spot | null {
   if (!box.snowman) return null;
   const man = snowmanPlace(box);
   return { x: man.x + man.w / 2, y: Math.min(man.base - man.h * 0.2, fieldFor(box, size).top - 1), s: (man.w * 0.82) / (size * GAP_X) };
+}
+
+/** Санки — слева от ёлки, под забором: как snowmanPlace. */
+export function sledPlace(box: Box): { x: number; y: number; w: number; h: number; base: number } {
+  const w = box.w * 0.127;
+  const k = w / SLED.w;
+  const base = box.h * FENCE_SHARE - SLED.top * k * 1.1;
+  return { x: Math.max(box.w * 0.259 - w / 2, box.side ?? 0), y: base + SLED.top * k, w, h: SLED.h * k, base };
+}
+
+/** Санки среди зверьков — неподвижный сосед, как снеговик. */
+export function sledSpot(box: Box, size: number): Spot | null {
+  if (!box.newYear) return null;
+  const sled = sledPlace(box);
+  return { x: sled.x + sled.w / 2, y: Math.min(sled.base, fieldFor(box, size).top - 1), s: (sled.w * 0.8) / (size * GAP_X) };
 }
 
 /** Место домика: квадрат рисунка (левый верхний угол и сторона), порог двери и с какой он стороны поляны. */
@@ -400,8 +421,9 @@ export function layoutAnimals(
   // От лежанки куб отходит, как другая лежанка: иначе, стоя за ней, он закрыл бы вход за задним бортиком.
   const bell = bellSpot(box, size);
   const snowman = snowmanSpot(box, size);
-  /** Куст и снеговик. */
-  const decor = [bell, snowman].flatMap((s) => (s ? [{ ...s, fixed: true }] : []));
+  const sled = sledSpot(box, size);
+  /** Куст, снеговик и санки. */
+  const decor = [bell, snowman, sled].flatMap((s) => (s ? [{ ...s, fixed: true }] : []));
   const prizes = spread(
     [...[...beds.map((b) => placeIn(b.x, b.y, bf)), ...cubes.map((c) => placeIn(c.x, c.y, cf))].map((p) => ({ ...p, s: BED_SPOT })), ...decor],
     size,
@@ -419,7 +441,7 @@ export function layoutAnimals(
     size,
     [...fields, ...bedPoints.map(() => bf), ...cubePoints.map(() => cf), ...decor.map(() => field)],
   ).slice(0, animals.length);
-  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints, bell, snowman };
+  return { size, field, fields, homes, bedField: bf, beds: bedPoints, cubeField: cf, cubes: cubePoints, bell, snowman, sled };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWinter } from './season';
+import { isNewYear, isWinter } from './season';
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 
@@ -29,5 +29,22 @@ describe('isWinter', () => {
 
   it('с марта по ноябрь зимы нет', () => {
     for (let m = 3; m <= 11; m++) expect(isWinter(at(2027, m, 15))).toBe(false);
+  });
+});
+
+describe('isNewYear', () => {
+  it('с 04:00 31 декабря до 04:00 2 января', () => {
+    expect(isNewYear(at(2026, 12, 31, 3, 59))).toBe(false);
+    expect(isNewYear(at(2026, 12, 31, 4))).toBe(true);
+    expect(isNewYear(at(2027, 1, 1, 0, 0))).toBe(true);
+    expect(isNewYear(at(2027, 1, 1, 23))).toBe(true);
+    expect(isNewYear(at(2027, 1, 2, 3, 59))).toBe(true);
+    expect(isNewYear(at(2027, 1, 2, 4))).toBe(false);
+  });
+
+  it('в другие дни — нет', () => {
+    expect(isNewYear(at(2026, 12, 24))).toBe(false);
+    expect(isNewYear(at(2027, 1, 31))).toBe(false);
+    expect(isNewYear(at(2027, 12, 1))).toBe(false);
   });
 });

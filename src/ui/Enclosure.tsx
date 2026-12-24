@@ -30,7 +30,7 @@ import { HeartShape } from '../art/heart';
 import { House } from '../art/house';
 import { Lawn } from '../art/lawn';
 import { ART_POINTS, BED, CUBE, bedHeartSpot, poseDrop } from '../art/points';
-import { Snowfall, Snowman, TRACKS, TrackShapes, type TrackKind } from '../art/winter';
+import { NewYearTree, Sled, Snowfall, Snowman, TRACKS, TrackShapes, type TrackKind } from '../art/winter';
 import type { BedLook } from '../config/prizes';
 import { findSpecies, speciesGlides, speciesSize, type SpeciesId } from '../config/species';
 import { houseSpecies, onMeadow } from '../logic/meadow';
@@ -57,6 +57,7 @@ import {
   PASS_GAP,
   placeIn,
   shareIn,
+  sledPlace,
   snowmanPlace,
   type Box,
   type Field,
@@ -181,6 +182,8 @@ export interface EnclosureProps {
   covered?: boolean;
   /** Зима: снег, украшения и следы за зверьками. */
   winter?: boolean;
+  /** Новый год (вместе с winter): вечер, вместо куста — ёлка с подарками, рядом санки, на домиках гирлянды. */
+  newYear?: boolean;
 }
 
 /** Зверёк идёт из домика на поляну (out) или с поляны в домик (in). start — когда ему идти, мс; null — ещё ждёт очереди. */
@@ -270,6 +273,7 @@ export function Enclosure({
   onLantern,
   covered = false,
   winter = false,
+  newYear = false,
 }: EnclosureProps) {
   /** Кто сейчас гуляет: раскладка, лежанки и режим прогулки — только про них. */
   const animals = useMemo(() => all.filter(onMeadow), [all]);
@@ -324,16 +328,16 @@ export function Enclosure({
       box
         ? layoutAnimals(
             animals.map((a) => ({ x: a.x, y: a.y, scale: speciesSize(a.species) })),
-            { ...box, snowman: winter },
+            { ...box, snowman: winter, newYear },
             placed.map((p) => ({ x: p.x!, y: p.y! })),
             cubes.map((p) => ({ x: p.x!, y: p.y! })),
             load,
           )
         : null,
-    [placesKey, bedsKey, cubesKey, box, load, winter],
+    [placesKey, bedsKey, cubesKey, box, load, winter, newYear],
   );
-  /** Куст с колокольчиком и снеговик — с ключами для spots. */
-  const decor = [['bell', layout?.bell] as const, ['snowman', layout?.snowman] as const].flatMap(([key, spot]) => (spot ? [{ key, spot }] : []));
+  /** Куст с колокольчиком, снеговик и санки — с ключами для spots. */
+  const decor = [['bell', layout?.bell] as const, ['snowman', layout?.snowman] as const, ['sled', layout?.sled] as const].flatMap(([key, spot]) => (spot ? [{ key, spot }] : []));
   /** Лежанки, кубы, колокольчик и снеговик как неподвижные соседи: в spots (прогулки их обходят) и у каждого зверька (стоять на них нельзя). */
   // Новый массив — только когда они сдвинулись: иначе каждый зверёк заново заводил бы свою прогулку.
   const prizeSpots = useMemo<Spot[]>(
@@ -343,7 +347,7 @@ export function Enclosure({
   /** Ключи в spots — в том же порядке, что prizeSpots. У куба свой: othersOf не принимает его за свою лежанку. */
   const prizeKeys = [...placed.map((p) => `bed:${p.id}`), ...cubes.map((p) => `cube:${p.id}`), ...decor.map((d) => d.key)];
   useLayoutEffect(() => {
-    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:') || id === 'bell' || id === 'snowman') spots.delete(id);
+    for (const id of [...spots.keys()]) if (id.startsWith('bed:') || id.startsWith('cube:') || ['bell', 'snowman', 'sled'].includes(id)) spots.delete(id);
     if (prizeSpots.length) prizeKeys.forEach((key, i) => spots.set(key, prizeSpots[i]!));
   }, [prizeSpots, prizeKeys.join(';')]);
 
@@ -611,7 +615,7 @@ export function Enclosure({
     onMove?.(animals[i]!, s.x, s.y);
   };
 
-  const classes = ['enclosure', healMode && 'heal-mode', commanding && 'walk-mode', winter && 'winter'].filter(Boolean).join(' ');
+  const classes = ['enclosure', healMode && 'heal-mode', commanding && 'walk-mode', winter && 'winter', newYear && 'new-year'].filter(Boolean).join(' ');
   const k = layout ? layout.size / 200 : 0;
   return (
     <section ref={ref} class={classes} aria-label="Вольер" onPointerDown={onLawnDown}>
@@ -620,8 +624,17 @@ export function Enclosure({
           <TrackShapes />
         </div>
       )}
-      <Lawn winter={winter} />
-      {winter && box && <ZooSnowman box={box} />}
+      <Lawn winter={winter} newYear={newYear} />
+      {winter && box && (
+        <Decor place={snowmanPlace(box)}>
+          <Snowman />
+        </Decor>
+      )}
+      {newYear && box && (
+        <Decor place={sledPlace(box)}>
+          <Sled />
+        </Decor>
+      )}
       {houses.map((house, i) => {
         const species = houseList[i]!;
         return (
@@ -637,13 +650,13 @@ export function Enclosure({
               onHouse?.(species);
             }}
           >
-            <House species={species} side={house.side} winter={winter} />
+            <House species={species} side={house.side} winter={winter} newYear={newYear} />
           </button>
         );
       })}
       {box && onBell && (
         <>
-          <ZooBush box={box} winter={winter} />
+          <ZooBush box={box} winter={winter} newYear={newYear} />
           <Hanging
             box={box}
             area={BELL_AREA}
@@ -655,11 +668,11 @@ export function Enclosure({
               onBell();
             }}
           >
-            <Bell />
+            <Bell bow={newYear} />
           </Hanging>
           {onLantern && (
             <Hanging box={box} area={LANTERN_AREA} label="Фонарик: позвать домой" pressed={lanternLit} frames={LANTERN_TUG} duration={600} onPress={() => onLantern(!lanternLit)}>
-              <Lantern lit={lanternLit} />
+              <Lantern lit={lanternLit} bow={newYear} />
             </Hanging>
           )}
         </>
@@ -739,21 +752,21 @@ function MaybeWanderer({ shown, ...props }: WandererProps & { shown: boolean }) 
   return shown ? <Wanderer {...props} /> : null;
 }
 
-/** Снеговик: украшение, нажатия не ловит. */
-function ZooSnowman({ box }: { box: Box }) {
-  const man = snowmanPlace(box);
+/** Украшение на поляне (снеговик, санки): стоит на снегу в base, нажатия не ловит. */
+function Decor({ place, children }: { place: ReturnType<typeof snowmanPlace>; children: ComponentChildren }) {
+  const { x, y, w, h, base } = place;
   return (
-    <div class="zoo-bush" style={{ left: `${man.x}px`, top: `${man.y}px`, width: `${man.w}px`, height: `${man.h}px`, zIndex: Math.round(man.base) }}>
-      <Snowman />
+    <div class="zoo-bush" style={{ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, zIndex: Math.round(base) }}>
+      {children}
     </div>
   );
 }
 
-function ZooBush({ box, winter }: { box: Box; winter: boolean }) {
+function ZooBush({ box, winter, newYear }: { box: Box; winter: boolean; newYear: boolean }) {
   const bush = bellBush(box);
   return (
     <div class="zoo-bush" style={{ left: `${bush.x}px`, top: `${bush.y}px`, width: `${bush.w}px`, height: `${bush.h}px`, zIndex: Math.round(bush.base) }}>
-      <BellBush winter={winter} />
+      {newYear ? <NewYearTree /> : <BellBush winter={winter} />}
     </div>
   );
 }

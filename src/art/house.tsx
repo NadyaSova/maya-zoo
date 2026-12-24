@@ -4,7 +4,7 @@
 
 import { findSpecies, type SpeciesId } from '../config/species';
 import { AnimalArt } from './Animal';
-import { HouseDrifts, RoofWinter } from './winter';
+import { HouseDrifts, HouseGlow, RoofWinter } from './winter';
 
 const ROOF_SHAPE = 'M100 8 L192 92 Q196 104 182 104 L18 104 Q4 104 8 92 Z';
 const DOOR_SHAPE = 'M56 190 L56 160 A44 36 0 0 1 144 160 L144 190 Z';
@@ -40,9 +40,9 @@ const SILHOUETTE_R = 36;
 /**
  * side — с какой стороны поляны домик: ручка со стороны поляны, петли — с другой.
  * Дверь открывается, пока у кнопки домика (.zoo-house) есть data-open: движение — в src/styles.css.
- * winter — снег на крыше, венок вокруг таблички и сугробы (winter.tsx).
+ * winter — снег на крыше, венок вокруг таблички и сугробы (winter.tsx); newYear — под крышей ещё гирлянда, у домика тёплый свет.
  */
-export function House({ species, side, winter = false }: { species: SpeciesId; side: 'left' | 'right'; winter?: boolean }) {
+export function House({ species, side, winter = false, newYear = false }: { species: SpeciesId; side: 'left' | 'right'; winter?: boolean; newYear?: boolean }) {
   const roof = ROOF[species];
   const around = AROUND[species];
   const coloring = findSpecies(species)!.colorings[0]!.id;
@@ -61,6 +61,7 @@ export function House({ species, side, winter = false }: { species: SpeciesId; s
           <path d={ROOF_SHAPE} />
         </clipPath>
       </defs>
+      {newYear && <HouseGlow />}
       <ellipse cx={100} cy={191} rx={88} ry={7} fill="#000000" opacity={0.12} />
       <g stroke-linejoin="round">
         <path d="M26 88 L174 88 L174 190 L26 190 Z" fill="#fff0d2" stroke={LINE} stroke-width={5} />
@@ -86,7 +87,7 @@ export function House({ species, side, winter = false }: { species: SpeciesId; s
         )}
         <path d={ROOF_SHAPE} fill="none" stroke={roof.line} stroke-width={6} />
       </g>
-      {winter && <RoofWinter />}
+      {winter && <RoofWinter lights={newYear} />}
       <circle cx={100} cy={72} r={44} fill="#fffaf0" stroke={roof.line} stroke-width={5} />
       <g
         transform={`translate(100 72) scale(${SILHOUETTE_R / around.r}) translate(${-around.x} ${-around.y})`}

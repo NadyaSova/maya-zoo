@@ -86,6 +86,62 @@ body {
     linear-gradient(180deg, #ffffff 0%, #f9fcff 45%, #eef6fc 100%);
 }
 
+/* 31 декабря и 1 января: вечер. Светлые пятна снега, тёплый свет под ёлкой; свет у домиков — в их рисунке */
+.enclosure.new-year {
+  background:
+    radial-gradient(ellipse 25.7% 8.8% at 32.6% 48.5%, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(ellipse 23.1% 8.4% at 69.2% 61.7%, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(ellipse 30.9% 8.8% at 41.5% 91%, rgb(255 255 255 / 0.7), transparent),
+    linear-gradient(180deg, #7f9bd3 0%, #92aee0 35%, #a9c2ea 100%);
+}
+
+/* Цвета снега и следов (src/art/winter.tsx) */
+.snow {
+  fill: #ffffff;
+  stroke: #9dbfdc;
+}
+
+/* Отпечатки рисуются через <use>: туда доходят только переменные, а не правила вида .new-year .track-dent */
+.tracks {
+  --track-edge: #c3daee;
+  --track-snow: #ffffff;
+  --track-dent: #9fc2e0;
+}
+
+.new-year .tracks {
+  --track-edge: #8ba5d9;
+  --track-snow: #c9d8f3;
+  --track-dent: #5f7fbd;
+}
+
+.track-edge {
+  fill: var(--track-edge);
+}
+
+.track-rim {
+  stroke: var(--track-edge);
+}
+
+.track-snow {
+  fill: var(--track-snow);
+}
+
+.track-dent {
+  fill: var(--track-dent);
+}
+
+.new-year .snow {
+  fill: #f1f6ff;
+  stroke: #7f9ccc;
+}
+
+/* Искорка на снегу */
+.sparkle {
+  position: absolute;
+  opacity: 0.85;
+  transform: translate(-50%, -50%);
+}
+
 /* Следы на снегу: под всем, что стоит в вольере. Отпечатки добавляет Enclosure.tsx (leaveTrack) */
 .tracks {
   position: absolute;
@@ -372,6 +428,11 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* Подарки и сияние ёлки выходят за её рисунок */
+.zoo-bush .new-year-tree {
+  overflow: visible;
 }
 
 .zoo-bell {
