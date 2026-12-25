@@ -20,15 +20,17 @@ export interface ArtPoints {
    * свисает ниже лап (кошка, тигр, ласка), лежит на траве перед зверьком.
    */
   heldBottom: number;
+  /** Макушка клубочка (held), между ушами: над ней сердечко, когда он сидит в лежанке. */
+  heldTop: { x: number; y: number };
 }
 
 export const ART_POINTS: Record<SpeciesId, ArtPoints> = {
-  hamster: { lieBottom: 162, lieCenter: { x: 100, y: 123 }, lieNose: { x: 158, y: 134 }, standBottom: 188, heldBottom: 171 },
-  cat: { lieBottom: 162, lieCenter: { x: 100, y: 124 }, lieNose: { x: 146, y: 116 }, standBottom: 189, heldBottom: 180 },
-  weasel: { lieBottom: 162, lieCenter: { x: 100, y: 128 }, lieNose: { x: 150, y: 116 }, standBottom: 189, heldBottom: 172 },
-  wombat: { lieBottom: 162, lieCenter: { x: 100, y: 126 }, lieNose: { x: 146, y: 118 }, standBottom: 189, heldBottom: 175 },
-  snake: { lieBottom: 162, lieCenter: { x: 100, y: 128 }, lieNose: { x: 148, y: 128 }, standBottom: 189, heldBottom: 170 },
-  tiger: { lieBottom: 162, lieCenter: { x: 100, y: 124 }, lieNose: { x: 146, y: 116 }, standBottom: 189, heldBottom: 180 },
+  hamster: { lieBottom: 162, lieCenter: { x: 100, y: 123 }, lieNose: { x: 158, y: 134 }, standBottom: 188, heldBottom: 171, heldTop: { x: 94, y: 58 } },
+  cat: { lieBottom: 162, lieCenter: { x: 100, y: 124 }, lieNose: { x: 146, y: 116 }, standBottom: 189, heldBottom: 180, heldTop: { x: 94, y: 56 } },
+  weasel: { lieBottom: 162, lieCenter: { x: 100, y: 128 }, lieNose: { x: 150, y: 116 }, standBottom: 189, heldBottom: 172, heldTop: { x: 80, y: 62 } },
+  wombat: { lieBottom: 162, lieCenter: { x: 100, y: 126 }, lieNose: { x: 146, y: 118 }, standBottom: 189, heldBottom: 175, heldTop: { x: 94, y: 57 } },
+  snake: { lieBottom: 162, lieCenter: { x: 100, y: 128 }, lieNose: { x: 148, y: 128 }, standBottom: 189, heldBottom: 170, heldTop: { x: 86, y: 61 } },
+  tiger: { lieBottom: 162, lieCenter: { x: 100, y: 124 }, lieNose: { x: 146, y: 116 }, standBottom: 189, heldBottom: 180, heldTop: { x: 94, y: 56 } },
 };
 
 /**
@@ -45,8 +47,8 @@ export const HELD_CENTER = { x: 100, y: 112 };
 
 /**
  * Лежанка (src/art/bed.tsx). Единицы — как у рисунка хомяка (хомяк — 200), лежанка одного размера для всех видов.
- * Начало координат — точка на подушке, куда ложится зверёк: сюда встаёт нижний край лежачего (lieBottom),
- * посередине по x (lieCenter.x).
+ * Начало координат — точка на подушке, куда ложится зверёк: сюда встаёт нижний край лежачего (lieBottom)
+ * или клубочка (heldBottom), посередине по x (lieCenter.x).
  */
 export const BED = {
   /** Края рисунка вместе с тенью. */
@@ -77,9 +79,10 @@ export const CUBE = {
   base: 0,
 };
 
-/** Где над лежачим зверьком сердечко, в единицах лежанки (BED): над головой, чуть позади носа. */
-export function bedHeartSpot(species: SpeciesId): { x: number; y: number } {
+/** Где над жильцом сердечко, в единицах лежанки (BED): над головой лежачего, чуть позади носа, или над макушкой клубочка. */
+export function bedHeartSpot(species: SpeciesId, pose: Pose): { x: number; y: number } {
   const p = ART_POINTS[species];
   const size = speciesSize(species);
+  if (pose === 'held') return { x: (p.heldTop.x - p.lieCenter.x) * size, y: (p.heldTop.y - 16 - p.heldBottom) * size };
   return { x: (p.lieNose.x - 12 - p.lieCenter.x) * size, y: (p.lieNose.y - 72 - p.lieBottom) * size };
 }
