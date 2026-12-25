@@ -20,7 +20,6 @@ import {
   orderNextAnimal,
   placePrize,
   RuleError,
-  timerEndsAt,
   toggleBlocky,
   undoableCompletion,
   undoLastReward,
@@ -447,7 +446,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
 
   /**
    * Часы переведены (отладка). Сразу проверка: таймер мог закончиться, дни — пройти.
-   * setTimeout до конца таймера считался по старым часам — эффект ниже заводит его заново.
+   * setTimeout до конца режима прогулки считался по старым часам — эффект ниже заводит его заново.
    */
   function onClock(offset: number) {
     setClockOffset(offset);
@@ -496,15 +495,8 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     };
   }, []);
 
-  // Окончание таймера, пока приложение открыто. Если вкладка спала и проспала момент,
-  // таймер засчитается при возвращении (visibilitychange) или на ежеминутной проверке.
+  // Окончание таймера, пока приложение открыто, замечает TimerScreen (onEnd).
   const timer = state.activeTimer;
-  useEffect(() => {
-    if (!timer) return;
-    const id = setTimeout(checkDays, Math.max(0, timerEndsAt(timer) - clock.now()) + 50);
-    return () => clearTimeout(id);
-  }, [timer, clockOffset]);
-
   useWakeLock(timer !== null);
 
   // Режим прогулки кончается ровно в свой час, а не на ближайшей ежеминутной проверке.
@@ -586,7 +578,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           onLeaveDebug={() => void onLeaveDebug()}
         />
       )}
-      {timer && <TimerScreen state={state} onCancel={onCancelTimer} />}
+      {timer && <TimerScreen state={state} onEnd={checkDays} onCancel={onCancelTimer} />}
       {debug && (
         <DebugPanel
           state={state}
