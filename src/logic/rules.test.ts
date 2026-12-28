@@ -575,33 +575,58 @@ describe('отмена награды', () => {
     const twice = homework(homework(zoo(0)), now + 1000, 2);
     const once = undoLastReward(twice, now + 2000);
     expect(once.animals).toHaveLength(1);
-    expect(undoableCompletion(once)).toBeNull();
+    expect(undoableCompletion(once, now + 3000)).toBeNull();
     expect(errorCode(() => undoLastReward(once, now + 3000))).toBe('cannot-undo');
 
     const again = homework(once, now + 4000, 3);
-    expect(undoableCompletion(again)).toBe(again.completions[1]);
+    expect(undoableCompletion(again, now + 5000)).toBe(again.completions[1]);
     expect(undoLastReward(again, now + 5000).animals).toEqual(once.animals);
   });
 
   it('за задание с таймером не отменяется', () => {
     const s = completeTask(zoo(0), 'dishes', now, rng()).state;
-    expect(undoableCompletion(s)).toBeNull();
-    expect(errorCode(() => undoLastReward(s, now))).toBe('cannot-undo');
+    expect(undoableCompletion(s, now, true)).toBeNull();
+  });
+
+  it('таймеры выключены: душ, посуда и хомяк отменяются, задание снова можно сделать', () => {
+    const day = at(2026, 12, 8, 18);
+    for (const taskId of ['shower', 'dishes', 'hamster'] as const) {
+      const before = { ...zoo(2), lastProcessedDay: '2026-12-07' };
+      const after = completeTask(before, taskId, day, rng()).state;
+      expect(undoableCompletion(after, day, false)).toBe(after.completions[0]);
+      const s = undoLastReward(after, day + 1000);
+      expect(s.animals).toEqual(before.animals);
+      expect(s.completions).toEqual([]);
+      expect(canComplete(s, taskId, day + 2000)).toBe(true);
+    }
+  });
+
+  it('ежедневное задание отменяется только до конца дня, домашка — и потом', () => {
+    const shower = completeTask(zoo(0), 'shower', now, rng()).state;
+    expect(undoableCompletion(shower, at(2026, 12, 3, 3, 59), false)).not.toBeNull();
+    expect(undoableCompletion(shower, at(2026, 12, 3, 4, 0), false)).toBeNull();
+    expect(undoableCompletion(homework(zoo(0)), at(2026, 12, 3, 4, 0), false)).not.toBeNull();
+  });
+
+  it('забытая отметка ежедневного задания не отменяется', () => {
+    const t = at(2026, 12, 3, 10);
+    const s = markForgotten(zoo(3), 'shower', '2026-12-02', t, rng()).state;
+    expect(undoableCompletion(s, t, false)).toBeNull();
   });
 
   it('отменяется только последнее выполнение: после таймера домашку уже не отменить', () => {
     const s = completeTask(homework(zoo(0)), 'shower', now + 1000, rng(2)).state;
-    expect(undoableCompletion(s)).toBeNull();
+    expect(undoableCompletion(s, now + 1000, true)).toBeNull();
   });
 
   it('нечего отменять — пустая история', () => {
-    expect(undoableCompletion(zoo(3))).toBeNull();
+    expect(undoableCompletion(zoo(3), now)).toBeNull();
   });
 
   it('потраченное лекарство не отменяется', () => {
     const after = homework(zoo(0, { sick: 1 }));
     expect(after.medicines).toBe(1);
-    expect(undoableCompletion(healAnimal(after, 'a100', now + 1000))).toBeNull();
+    expect(undoableCompletion(healAnimal(after, 'a100', now + 1000), now + 1000)).toBeNull();
   });
 
   it('зверёк, который успел заболеть, не отменяется — даже вылеченный', () => {
@@ -610,9 +635,9 @@ describe('отмена награды', () => {
     // Следующий день без душа и посуды: единственный здоровый зверёк — новый, он и заболеет.
     const sick = processMissedDays(after, at(2026, 12, 3, 10), rng());
     expect(sick.animals[0]).toMatchObject({ id, sick: true });
-    expect(undoableCompletion(sick)).toBeNull();
+    expect(undoableCompletion(sick, at(2026, 12, 3, 10))).toBeNull();
     const healed = healAnimal({ ...sick, medicines: 1 }, id, at(2026, 12, 3, 11));
-    expect(undoableCompletion(healed)).toBeNull();
+    expect(undoableCompletion(healed, at(2026, 12, 3, 11))).toBeNull();
   });
 });
 

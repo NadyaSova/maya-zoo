@@ -4,7 +4,7 @@
 
 import { BED_LOOKS, CUBE_PRIZE_NUMBER, PRIZE_EVERY, type BedLook, type PrizeKind } from '../config/prizes';
 import { findColoring, findSpecies, RARITY_WEIGHT, SPECIES, type ColoringConfig, type SpeciesConfig, type SpeciesId } from '../config/species';
-import { findTask, TASKS, type TaskConfig, type TaskId } from '../config/tasks';
+import { findTask, TASKS, TIMERS_ENABLED, usesTimer, type TaskConfig, type TaskId } from '../config/tasks';
 import type { ActiveTimer, Animal, AnimalLook, Completion, DayKey, Prize, Reward, SicknessEvent, ZooState } from '../model/types';
 import { dayKey, nextDay, prevDay, weekday } from './days';
 import { bringOut, trimMeadow } from './meadow';
@@ -307,16 +307,20 @@ export function toggleBlocky(state: ZooState, animalId: string): ZooState {
 
 /**
  * Выполнение, награду за которое можно отменить, или null. Отменить можно только последнее выполнение,
- * только задания без таймера и только один раз: после отмены — снова, лишь когда придёт новая награда.
+ * только задания без таймера (usesTimer) и только один раз: после отмены — снова, лишь когда придёт новая награда.
+ * Ежедневное — только в тот же день: в прошедшем дне его уже не сделать заново, а забытая отметка (markForgotten)
+ * успела убрать пропуск и болезнь.
  * Зверька — пока он ни разу не болел (иначе на него ссылается история болезни); лекарство — пока
  * в аптечке есть хоть одно.
  */
-export function undoableCompletion(state: ZooState): Completion | null {
+export function undoableCompletion(state: ZooState, now: number, timersOn: boolean = TIMERS_ENABLED): Completion | null {
   const last = state.completions[state.completions.length - 1];
   if (!last) return null;
   const lastUndo = state.undoEvents[state.undoEvents.length - 1];
   if (lastUndo && state.completions.length <= lastUndo.completionsLeft) return null;
-  if (findTask(last.taskId)?.timerSec !== null) return null;
+  const task = findTask(last.taskId);
+  if (!task || usesTimer(task, timersOn)) return null;
+  if (task.daily && last.day !== dayKey(now)) return null;
   const reward = last.reward;
   if (reward.kind === 'medicine') return state.medicines > 0 ? last : null;
   if (!state.animals.some((a) => a.id === reward.animalId)) return null;
@@ -332,7 +336,7 @@ export function undoableCompletion(state: ZooState): Completion | null {
  * Приз, который принёс этот зверёк, пропадает, где бы он ни стоял.
  */
 export function undoLastReward(state: ZooState, now: number): ZooState {
-  const completion = undoableCompletion(state);
+  const completion = undoableCompletion(state, now);
   if (!completion) throw new RuleError('cannot-undo', 'Отменять нечего');
   const reward = completion.reward;
   const completions = state.completions.slice(0, -1);

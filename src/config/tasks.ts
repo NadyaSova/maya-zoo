@@ -12,7 +12,7 @@ export interface TaskConfig {
   icon: string;
   /** Ежедневное: выполняется раз в день, пропуск делает зверька больным. */
   daily: boolean;
-  /** Длительность таймера в секундах; null — награда сразу после нажатия. */
+  /** Длительность таймера в секундах; null — таймера нет. Действует, только пока включены таймеры (TIMERS_ENABLED). */
   timerSec: number | null;
   /**
    * Выходные дни ежедневного задания: 0 — воскресенье, 1 — понедельник, …, 6 — суббота.
@@ -36,6 +36,12 @@ export interface TaskConfig {
 export const FRIDAY = 5;
 export const SATURDAY = 6;
 
+/**
+ * Включены ли таймеры заданий. false — временно выключены: любое задание даёт награду сразу после нажатия,
+ * и её можно отменить. Чтобы вернуть таймеры, поставить true: длительности (timerSec) сохранены.
+ */
+export const TIMERS_ENABLED: boolean = false;
+
 const TASK_LIST = [
   { id: 'shower', title: 'Принять душ', label: 'Душ', icon: '🚿', daily: true, timerSec: 5 * 60, daysOff: [FRIDAY], startDay: null, rewardSpecies: null },
   { id: 'dishes', title: 'Убрать посуду', label: 'Посуда', icon: '🍽️', daily: true, timerSec: 1 * 60, daysOff: [SATURDAY], startDay: null, rewardSpecies: null },
@@ -49,6 +55,11 @@ export const TASKS: readonly (TaskConfig & { id: TaskId })[] = TASK_LIST;
 
 export function findTask(id: string): (TaskConfig & { id: TaskId }) | undefined {
   return TASKS.find((t) => t.id === id);
+}
+
+/** Нужен ли заданию таймер. timersOn — включены ли таймеры вообще. */
+export function usesTimer(task: TaskConfig, timersOn: boolean = TIMERS_ENABLED): boolean {
+  return timersOn && task.timerSec !== null;
 }
 
 export function isTaskId(x: unknown): x is TaskId {

@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BedLook } from './config/prizes';
 import type { SpeciesId } from './config/species';
-import { findTask, type TaskId } from './config/tasks';
+import { findTask, usesTimer, type TaskId } from './config/tasks';
 import * as clock from './logic/clock';
 import {
   completeTask,
@@ -237,7 +237,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
     unlockAudio(); // звук разрешается только по нажатию — тогда мелодия в конце таймера и звуки сцен сыграют
     const t = clock.now();
     try {
-      if (task.timerSec !== null) {
+      if (usesTimer(task)) {
         void commit(startTimer(stateRef.current, taskId, t));
       } else {
         const { state: next, reward, prize } = completeTask(stateRef.current, taskId, t, Math.random);
@@ -514,7 +514,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   const sickCount = state.animals.filter((a) => a.sick).length;
   const scene = scenes[0];
   // Пока идёт сцена награды, отменять её нельзя: кнопка появится после сцены.
-  const undoable = scenes.length === 0 ? undoableCompletion(state) : null;
+  const undoable = scenes.length === 0 ? undoableCompletion(state, now) : null;
   const undoWhat =
     undoable &&
     `${undoable.reward.kind === 'animal' ? 'новый зверёк' : 'лекарство'} за «${findTask(undoable.taskId)?.title ?? undoable.taskId}»`;
