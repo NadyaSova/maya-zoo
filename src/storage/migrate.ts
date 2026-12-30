@@ -15,6 +15,7 @@ import type {
   Completion,
   DayKey,
   HealEvent,
+  OptionalTask,
   Prize,
   Reward,
   SicknessEvent,
@@ -59,6 +60,8 @@ const MIGRATIONS: Record<number, (s: Raw, now: number, rng: Rng) => Raw> = {
   6: (s) => ({ ...s, version: 7, animals: Array.isArray(s.animals) ? s.animals.map((a) => (isObject(a) ? { ...a, blocky: false } : a)) : s.animals }),
   // 8: домики. Больные — на поляну, свободные места — случайным здоровым, остальные — в домики.
   7: (s, now, rng) => ({ ...s, version: 8, animals: Array.isArray(s.animals) && s.animals.every(isObject) ? settleAnimals(s.animals, now, rng) : s.animals }),
+  // 9: необязательные задания по дням. Раньше таких не было.
+  8: (s) => ({ ...s, version: 9, optionalTasks: [] }),
 };
 
 /** now и rng нужны переходу на формат 8: кто из зверьков останется на поляне — случайно. */
@@ -105,7 +108,14 @@ function checkState(s: Raw): ZooState {
     walkBonus: s.walkBonus,
     nextAnimal: s.nextAnimal === null ? null : checkLook(s.nextAnimal),
     prizes,
+    optionalTasks: list(s.optionalTasks, 'optionalTasks', checkOptionalTask),
   };
+}
+
+function checkOptionalTask(v: Raw, where: string): OptionalTask {
+  if (!isDay(v.day)) fail(`${where}.day`);
+  if (!isTaskId(v.taskId)) fail(`${where}.taskId`);
+  return { day: v.day, taskId: v.taskId };
 }
 
 function checkPrize(v: Raw, where: string): Prize {

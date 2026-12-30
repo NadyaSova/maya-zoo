@@ -1,4 +1,4 @@
-// Правила зоопарка: пропуски и болезнь, награда и её отмена, забытые отметки, лечение, режим прогулки, призы, волшебный куб. SPEC.md, разделы «Задания»,
+// Правила зоопарка: пропуски и болезнь, награда и её отмена, забытые отметки, необязательные задания, лечение, режим прогулки, призы, волшебный куб. SPEC.md, разделы «Задания»,
 // «Пропуски и болезнь», «Награда и лечение», «Режим прогулки» и «Призы за каждые 25 зверьков». Чистые функции: время (now) и случайность (rng) приходят параметрами,
 // входное состояние не меняется — возвращается новое.
 
@@ -20,8 +20,18 @@ export class RuleError extends Error {
   }
 }
 
-/** Обязательно ли задание в этот день: ежедневное, задание уже было (startDay) и день не выходной для него. */
-export function isRequired(task: TaskConfig, day: DayKey): boolean {
+/** Сделал ли взрослый это задание необязательным на этот день (setOptional). */
+export function isOptional(state: ZooState, taskId: TaskId, day: DayKey): boolean {
+  return state.optionalTasks.some((o) => o.day === day && o.taskId === taskId);
+}
+
+/** Обязательно ли задание в этот день: положено по расписанию (isScheduled) и не сделано необязательным. */
+export function isRequired(state: ZooState, task: TaskConfig & { id: TaskId }, day: DayKey): boolean {
+  return isScheduled(task, day) && !isOptional(state, task.id, day);
+}
+
+/** Положено ли задание по расписанию: ежедневное, задание уже было (startDay) и день не выходной для него. */
+export function isScheduled(task: TaskConfig, day: DayKey): boolean {
   return task.daily && (task.startDay === null || day >= task.startDay) && !task.daysOff.includes(weekday(day));
 }
 
@@ -34,7 +44,7 @@ export function timerEndsAt(timer: ActiveTimer): number {
  * Пропуски за завершённые дни: после lastProcessedDay до вчерашнего включительно.
  * Каждое невыполненное ежедневное задание за каждый день делает больным одного случайного
  * здорового зверька; если здоровых нет — запись с animalId = null. Выходной задания
- * (TaskConfig.daysOff) пропуском не считается.
+ * (TaskConfig.daysOff) и день, на который оно сделано необязательным, пропуском не считаются.
  * Заболевшие в домиках выходят на поляну (logic/meadow.ts).
  * Повторный вызов ничего не меняет: обработанные дни запоминаются в lastProcessedDay.
  *
@@ -59,20 +69,29 @@ export function processMissedDays(state: ZooState, now: number, rng: Rng): ZooSt
 
   for (let day = nextDay(state.lastProcessedDay); day <= last; day = nextDay(day)) {
     for (const task of TASKS) {
-      if (!isRequired(task, day) || done.has(`${day}|${task.id}`)) continue;
-      const healthy = animals.map((a, i) => ({ a, i })).filter(({ a }) => !a.sick);
-      if (healthy.length === 0) {
-        events.push({ day, taskId: task.id, animalId: null });
-        continue;
-      }
-      const { a, i } = pickFrom(healthy, rng);
-      animals[i] = { ...a, sick: true, sickSince: day };
-      events.push({ day, taskId: task.id, animalId: a.id });
+      if (!isRequired(state, task, day) || done.has(`${day}|${task.id}`)) continue;
+      events.push(infect(animals, task.id, day, rng));
     }
   }
 
-  const housedSick = new Set(animals.filter((a) => a.sick && a.releasedAt === null).map((a) => a.id));
-  return { ...state, lastProcessedDay: last, animals: bringOut(animals, housedSick, now), sicknessEvents: [...state.sicknessEvents, ...events] };
+  return { ...state, lastProcessedDay: last, animals: bringOutSick(animals, now), sicknessEvents: [...state.sicknessEvents, ...events] };
+}
+
+/**
+ * Пропуск задания: случайный здоровый зверёк заболевает (список animals меняется на месте), возвращается запись
+ * о пропуске. spared не заболевают; заражать некого — запись с animalId = null.
+ */
+function infect(animals: Animal[], taskId: TaskId, day: DayKey, rng: Rng, spared: ReadonlySet<string | null> = new Set()): SicknessEvent {
+  const healthy = animals.map((a, i) => ({ a, i })).filter(({ a }) => !a.sick && !spared.has(a.id));
+  if (healthy.length === 0) return { day, taskId, animalId: null };
+  const { a, i } = pickFrom(healthy, rng);
+  animals[i] = { ...a, sick: true, sickSince: day };
+  return { day, taskId, animalId: a.id };
+}
+
+/** Заболевшие в домиках выходят на поляну. */
+function bringOutSick(animals: Animal[], now: number): Animal[] {
+  return bringOut(animals, new Set(animals.filter((a) => a.sick && a.releasedAt === null).map((a) => a.id)), now);
 }
 
 /** Можно ли выполнить задание сейчас: ежедневное — один раз за день, остальные — без ограничений. */
@@ -193,6 +212,61 @@ export function markForgotten(state: ZooState, taskId: TaskId, day: DayKey, now:
     throw new RuleError('cannot-mark', `Задание ${taskId} нельзя отметить за ${day}`);
   }
   return giveReward(forgiveMiss(processMissedDays(state, now, rng), taskId, day), task, day, now, rng, false);
+}
+
+/** Что взрослый может поменять у задания в этот день (SPEC.md, «Задания по дням»). */
+export interface DayTask {
+  task: TaskConfig & { id: TaskId };
+  /** Можно отметить сделанным (markForgotten). */
+  canMark: boolean;
+  /** Можно сделать необязательным или снова обязательным (setOptional). */
+  canSetOptional: boolean;
+  /** Сейчас необязательное. */
+  optional: boolean;
+}
+
+/**
+ * Задания дня, у которых есть что поменять. Прошедший день — отметить забытое или сделать необязательным; сегодня
+ * и будущие дни — только сделать необязательным. Необязательным может быть задание, которое в этот день положено
+ * по расписанию и ещё не сделано. Дни до первого запуска — пусто.
+ */
+export function dayTasks(state: ZooState, day: DayKey, now: number): DayTask[] {
+  if (day < state.firstDay) return [];
+  const forgotten = new Set(forgottenTasks(state, day, now).map((t) => t.id));
+  return TASKS.map((task) => ({
+    task,
+    canMark: forgotten.has(task.id),
+    canSetOptional: isScheduled(task, day) && !state.completions.some((c) => c.day === day && c.taskId === task.id),
+    optional: isOptional(state, task.id, day),
+  })).filter((t) => t.canMark || t.canSetOptional);
+}
+
+/**
+ * Делает задание необязательным на день day (прошедший, сегодняшний или будущий) или снова обязательным.
+ * Необязательное и не сделанное — не пропуск: никто не болеет, серия не прерывается, награды нет. Сделать его
+ * можно, награда обычная.
+ * Если за этот день уже записан пропуск, его последствия убираются, как у забытой отметки (forgiveMiss).
+ * Снова обязательное в уже обработанный день — пропуск: заболевает случайный здоровый зверёк. Кто уже болел из-за
+ * этого же дня, второй раз не заболевает: по дню болезни forgiveMiss находит, от какого она пропуска.
+ */
+export function setOptional(state: ZooState, taskId: TaskId, day: DayKey, optional: boolean, now: number, rng: Rng): ZooState {
+  const s = processMissedDays(state, now, rng);
+  if (!dayTasks(s, day, now).some((t) => t.task.id === taskId && t.canSetOptional)) {
+    throw new RuleError('cannot-mark', `Задание ${taskId} нельзя сделать необязательным за ${day}`);
+  }
+  if (isOptional(s, taskId, day) === optional) return s;
+  if (optional) {
+    const forgiven = forgiveMiss(s, taskId, day);
+    const healed = new Set(forgiven.animals.filter((a, i) => a !== s.animals[i]).map((a) => a.id));
+    return { ...forgiven, animals: trimMeadow(forgiven.animals, now, healed), optionalTasks: [...s.optionalTasks, { day, taskId }] };
+  }
+  const required = { ...s, optionalTasks: s.optionalTasks.filter((o) => o.day !== day || o.taskId !== taskId) };
+  // День первого запуска не штрафуется, а необработанные дни проверит processMissedDays.
+  if (day === s.firstDay || day > s.lastProcessedDay) return required;
+  const animals = [...s.animals];
+  const spared = new Set(s.sicknessEvents.filter((e) => e.day === day).map((e) => e.animalId));
+  const miss = infect(animals, taskId, day, rng, spared);
+  return { ...required, animals: bringOutSick(animals, now), sicknessEvents: [...s.sicknessEvents, miss] };
 }
 
 /** Убирает пропуск задания за день и болезнь от него. Пропуска не было — ничего не меняется. */

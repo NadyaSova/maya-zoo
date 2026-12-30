@@ -4,7 +4,7 @@ import type { TaskId } from '../config/tasks';
 import { createInitialState } from '../model/state';
 import type { Animal, Completion, ZooState } from '../model/types';
 import { createRng } from './rng';
-import { processMissedDays } from './rules';
+import { processMissedDays, setOptional } from './rules';
 import { animalsByColoring, compareMonths, counters, dayStatus, monthGrid, monthOf, rareAnimals, shiftMonth } from './stats';
 
 /** Момент по местным часам (часовой пояс тестов — Asia/Jerusalem). */
@@ -73,6 +73,23 @@ describe('dayStatus', () => {
     const s = processMissedDays(zoo(), at(2026, 12, 3), createRng(1));
     expect(s.animals).toHaveLength(0);
     expect(dayStatus(s, '2026-12-02').shower).toBe('missed');
+  });
+});
+
+describe('необязательные задания в статистике', () => {
+  it('не сделано — «optional», серия не прерывается; сделано — «done»', () => {
+    const now = at(2026, 12, 11);
+    const s0 = zoo(allDaily('2026-12-08', '2026-12-10').concat(done('shower', '2026-12-09'), done('dishes', '2026-12-09')), [animal(1)]);
+    const missed = processMissedDays(s0, now, createRng(1));
+    expect(dayStatus(missed, '2026-12-09').hamster).toBe('missed');
+    expect(counters(missed, now).streak).toBe(1);
+
+    const s = setOptional(missed, 'hamster', '2026-12-09', true, now, createRng(1));
+    expect(dayStatus(s, '2026-12-09')).toEqual({ shower: 'done', dishes: 'done', hamster: 'optional', homework: 'none' });
+    expect(counters(s, now).streak).toBe(3);
+    expect(counters(s, now).byTask.hamster).toBe(2);
+    expect(dayStatus(setOptional(s, 'dishes', '2026-12-20', true, now, createRng(1)), '2026-12-20').dishes).toBe('optional');
+    expect(dayStatus({ ...s, completions: [...s.completions, done('hamster', '2026-12-09')] }, '2026-12-09').hamster).toBe('done');
   });
 });
 

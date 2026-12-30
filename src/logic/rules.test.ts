@@ -12,6 +12,7 @@ import {
   allowedSpecies,
   canComplete,
   completeTask,
+  dayTasks,
   forgottenTasks,
   healAnimal,
   markForgotten,
@@ -26,6 +27,7 @@ import {
   processMissedDays,
   rollColoring,
   RuleError,
+  setOptional,
   toggleBlocky,
   undoableCompletion,
   undoLastReward,
@@ -1107,6 +1109,114 @@ describe('забытые отметки', () => {
     // До 04:00 вчерашний день ещё не кончился.
     expect(forgottenTasks(missedShower(), '2026-12-12', at(2026, 12, 13, 3, 59))).toEqual([]);
     expect(errorCode(() => markForgotten(missedShower(), 'shower', '2026-12-13', NOW, rng()))).toBe('cannot-mark');
+  });
+});
+
+describe('необязательные задания', () => {
+  const NOW = at(2026, 12, 13, 10);
+  const misses = (s: ZooState) => s.sicknessEvents.map((e) => `${e.day} ${e.taskId}`);
+  /** 12.12 (суббота, посуда не нужна) не сделали ни душ, ни хомяка: заболели двое. */
+  const missedTwo = (healthy = 5, patch: Partial<ZooState> = {}) => processMissedDays({ ...zoo(healthy), lastProcessedDay: '2026-12-11', ...patch }, NOW, rng());
+
+  it('в будущем: день прошёл — никто не заболел и никто не пришёл, остальные задания и дни считаются как обычно', () => {
+    const before = frozen({ ...zoo(9), lastProcessedDay: '2026-12-12' });
+    const s = setOptional(before, 'hamster', '2026-12-14', true, NOW, rng());
+    expect(s.optionalTasks).toEqual([{ day: '2026-12-14', taskId: 'hamster' }]);
+    expect(migrate(s)).toEqual(s);
+    const after = processMissedDays(s, at(2026, 12, 16, 10), rng());
+    expect(misses(after)).toEqual([
+      '2026-12-13 shower', '2026-12-13 dishes', '2026-12-13 hamster',
+      '2026-12-14 shower', '2026-12-14 dishes',
+      '2026-12-15 shower', '2026-12-15 dishes', '2026-12-15 hamster',
+    ]);
+    expect(after.animals).toHaveLength(9);
+    expect(after.completions).toEqual([]);
+  });
+
+  it('сегодня: сделать всё равно можно, награда обычная', () => {
+    const s = setOptional({ ...zoo(2), lastProcessedDay: '2026-12-12' }, 'hamster', '2026-12-13', true, NOW, rng());
+    const r = completeTask(s, 'hamster', NOW, rng());
+    expect(r.state.animals).toHaveLength(3);
+    expect(dayTasks(r.state, '2026-12-13', NOW).map((t) => t.task.id)).toEqual(['shower', 'dishes']);
+  });
+
+  it('в прошлом: пропуск и болезнь от него убираются, новый зверёк не приходит, другой больной остаётся', () => {
+    const before = frozen(missedTwo());
+    const victim = before.sicknessEvents.find((e) => e.taskId === 'hamster')!.animalId;
+    const s = setOptional(before, 'hamster', '2026-12-12', true, NOW, rng());
+    expect(misses(s)).toEqual(['2026-12-12 shower']);
+    expect(s.animals).toHaveLength(5);
+    expect(sickCount(s)).toBe(1);
+    expect(s.animals.find((a) => a.id === victim)!.sick).toBe(false);
+    expect(s.healEvents).toEqual([]);
+    expect(processMissedDays(s, NOW, rng())).toBe(s);
+    expect(setOptional(s, 'hamster', '2026-12-12', true, NOW, rng())).toBe(s);
+  });
+
+  it('в прошлом, а зверька уже вылечили: лекарство возвращается', () => {
+    const before = missedTwo(5, { medicines: 1 });
+    const victim = before.sicknessEvents.find((e) => e.taskId === 'hamster')!.animalId!;
+    const s = setOptional(healAnimal(before, victim, NOW), 'hamster', '2026-12-12', true, NOW, rng());
+    expect(s.medicines).toBe(1);
+    expect(sickCount(s)).toBe(1);
+  });
+
+  it('выздоровел, а на поляне больше 20: лишний здоровый уходит домой, выздоровевший остаётся', () => {
+    const before: ZooState = { ...zoo(0, { sick: 21 }), lastProcessedDay: '2026-12-12' };
+    const victim = before.animals[0]!;
+    const sick = { ...before, animals: [{ ...victim, sickSince: '2026-12-12' }, ...before.animals.slice(1), animal(500)], sicknessEvents: [{ day: '2026-12-12', taskId: 'hamster' as const, animalId: victim.id }] };
+    const s = setOptional(sick, 'hamster', '2026-12-12', true, NOW, rng());
+    expect(s.animals[0]).toMatchObject({ sick: false, releasedAt: FIRST });
+    expect(s.animals.at(-1)).toMatchObject({ releasedAt: null, housedAt: NOW });
+  });
+
+  it('снова обязательное: прошедший день — опять пропуск, будущий — без последствий', () => {
+    const optional = setOptional(missedTwo(), 'hamster', '2026-12-12', true, NOW, rng());
+    const s = setOptional(optional, 'hamster', '2026-12-12', false, NOW, rng());
+    expect(s.optionalTasks).toEqual([]);
+    expect(misses(s)).toEqual(['2026-12-12 shower', '2026-12-12 hamster']);
+    expect(sickCount(s)).toBe(2);
+    expect(migrate(s)).toEqual(s);
+
+    const future = setOptional(optional, 'dishes', '2026-12-14', true, NOW, rng());
+    expect(setOptional(future, 'dishes', '2026-12-14', false, NOW, rng())).toEqual(optional);
+  });
+
+  it('снова обязательное: вылеченный от другого пропуска того же дня второй раз за этот день не заболевает', () => {
+    const before = missedTwo(2, { medicines: 1 });
+    const optional = setOptional(before, 'hamster', '2026-12-12', true, NOW, rng());
+    const other = optional.sicknessEvents[0]!.animalId!;
+    const healed = healAnimal(optional, other, NOW);
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = setOptional(healed, 'hamster', '2026-12-12', false, NOW, rng(seed));
+      expect(s.sicknessEvents.at(-1)!.animalId).not.toBe(other);
+    }
+  });
+
+  it('день первого запуска: снова обязательное задание никого не заражает', () => {
+    const first = setOptional(zoo(3), 'shower', '2026-12-01', true, NOW, rng());
+    const s = setOptional(first, 'shower', '2026-12-01', false, NOW, rng());
+    expect(s.sicknessEvents.some((e) => e.day === '2026-12-01')).toBe(false);
+  });
+
+  it('необязательное за прошедший день можно отметить сделанным', () => {
+    const optional = setOptional(missedTwo(), 'hamster', '2026-12-12', true, NOW, rng());
+    const r = markForgotten(optional, 'hamster', '2026-12-12', NOW, rng());
+    expect(r.state.animals).toHaveLength(6);
+    expect(sickCount(r.state)).toBe(1);
+  });
+
+  it('что можно поменять: домашка и выходной — только «сделала», сделанное — ничего, дни до запуска — ничего', () => {
+    const s = missedTwo(5, { completions: [done('hamster', '2026-12-12')] });
+    const list = (day: string) => dayTasks(s, day, NOW).map((t) => `${t.task.id}${t.canMark ? ' сделала' : ''}${t.canSetOptional ? ' необязательно' : ''}`);
+    expect(list('2026-12-12')).toEqual(['shower сделала необязательно', 'dishes сделала', 'homework сделала']);
+    expect(list('2026-12-13')).toEqual(['shower необязательно', 'dishes необязательно', 'hamster необязательно']);
+    expect(list('2026-12-18')).toEqual(['dishes необязательно', 'hamster необязательно']); // пятница
+    expect(list('2026-12-07')).toEqual(['shower сделала необязательно', 'dishes сделала необязательно', 'homework сделала']);
+    expect(list('2026-11-30')).toEqual([]);
+    for (const [task, day] of [['homework', '2026-12-14'], ['dishes', '2026-12-12'], ['hamster', '2026-12-12'], ['shower', '2026-11-30']] as const) {
+      expect(errorCode(() => setOptional(s, task, day, true, NOW, rng()))).toBe('cannot-mark');
+    }
   });
 });
 

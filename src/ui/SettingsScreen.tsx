@@ -1,14 +1,14 @@
 // Настройки: статистика, календарь месяца, сохранение и загрузка копии.
 // Нажатие на плитку «зверьков» — страница «Кто живёт в зоопарке» (AnimalsScreen.tsx).
-// По паролю — отладка или забытые отметки: тогда дни календаря нажимаются (ForgottenDialog.tsx).
+// По паролю — отладка или задания по дням (забытые отметки, необязательные задания): тогда дни календаря нажимаются (DayTasksDialog.tsx).
 // По паролю же — выбрать, кто придёт следующим: страница зверьков, где карточку можно заказать (AnimalsScreen.tsx).
-// SPEC.md, разделы «Статистика», «Забытые отметки» и «Хранение и установка». Открывается нажатием на шестерёнку.
+// SPEC.md, разделы «Статистика», «Задания по дням» и «Хранение и установка». Открывается нажатием на шестерёнку.
 
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { TASKS, type TaskId } from '../config/tasks';
+import { TASKS } from '../config/tasks';
 import { dayKey } from '../logic/days';
-import { forgottenTasks } from '../logic/rules';
+import { dayTasks } from '../logic/rules';
 import { compareMonths, counters, dayStatus, monthGrid, monthOf, shiftMonth, type Month } from '../logic/stats';
 import type { AnimalLook, DayKey, ZooState } from '../model/types';
 import { validateImport } from '../storage/backup';
@@ -16,7 +16,7 @@ import { checkPassword } from '../storage/debugMode';
 import { APP_VERSION } from '../version';
 import { AnimalsScreen } from './AnimalsScreen';
 import { ask, tell } from './confirm';
-import { ForgottenDialog } from './ForgottenDialog';
+import { DayTasksDialog, type DayChanges } from './DayTasksDialog';
 import { plural } from './plural';
 import { TaskIcon } from './TaskIcon';
 
@@ -28,8 +28,8 @@ interface Props {
   onExport: () => void;
   /** Заменить зоопарк состоянием из копии (уже проверенным и подтверждённым). */
   onReplace: (state: ZooState) => void;
-  /** Отметить задания, забытые в прошедший день (одно или несколько). Сцены награды начнутся, когда настройки закроют. */
-  onMarkForgotten: (taskIds: TaskId[], day: DayKey) => void;
+  /** Поменять задания дня: забытые отметки и необязательные. Сцены награды начнутся, когда настройки закроют. */
+  onChangeDay: (day: DayKey, changes: DayChanges) => void;
   /** Заказать, кто придёт следующим (null — снять заказ). SPEC.md, «Следующий зверёк на заказ». */
   onOrderNext: (look: AnimalLook | null) => void;
   /** Открыт отладочный зоопарк (storage/debugMode.ts). */
@@ -40,6 +40,8 @@ interface Props {
 }
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+/** На сколько месяцев вперёд листается календарь, пока меняют задания по дням. */
+const MONTHS_AHEAD = 12;
 const WEEKDAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 
 /** Местная дата ДД.ММ.ГГГГ. */
@@ -49,7 +51,7 @@ function shortDate(ms: number): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
-export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMarkForgotten, onOrderNext, debug, onEnterDebug, onLeaveDebug }: Props) {
+export function SettingsScreen({ state, now, onClose, onExport, onReplace, onChangeDay, onOrderNext, debug, onEnterDebug, onLeaveDebug }: Props) {
   const today = dayKey(now);
   const thisMonth = monthOf(today);
   const firstMonth = monthOf(state.firstDay);
@@ -57,20 +59,26 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
   const [animalsOpen, setAnimalsOpen] = useState(false);
   /** Страница зверьков открыта для заказа следующего (после пароля или в отладке). */
   const [ordering, setOrdering] = useState(false);
-  /** Отмечаем забытое: дни, где есть что отметить, нажимаются. Кончается с закрытием настроек. */
-  const [marking, setMarking] = useState(false);
-  /** День, для которого открыто окно с забытыми заданиями. */
-  const [markDay, setMarkDay] = useState<DayKey | null>(null);
+  /** Меняем задания по дням: дни, где есть что поменять, нажимаются. Кончается с закрытием настроек. */
+  const [editing, setEditing] = useState(false);
+  /** День, для которого открыто окно с заданиями. */
+  const [editDay, setEditDay] = useState<DayKey | null>(null);
   /**
-   * Пароль отладки введён (DebugLogin). Хранится здесь, а не в DebugLogin: пока отмечают забытое, DebugLogin
-   * убран с экрана, и после «Больше не отмечать» снова виден выбор без пароля. Кончается с закрытием настроек.
+   * Пароль отладки введён (DebugLogin). Хранится здесь, а не в DebugLogin: пока меняют задания по дням, DebugLogin
+   * убран с экрана, и после «Готово» снова виден выбор без пароля. Кончается с закрытием настроек.
    */
   const [unlocked, setUnlocked] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const c = counters(state, now);
 
   const canPrev = compareMonths(month, firstMonth) > 0;
-  const canNext = compareMonths(month, thisMonth) < 0;
+  // Будущие месяцы нужны, только чтобы заранее сделать задание необязательным.
+  const canNext = compareMonths(month, editing ? shiftMonth(thisMonth, MONTHS_AHEAD) : thisMonth) < 0;
+
+  function stopEditing() {
+    setEditing(false);
+    if (compareMonths(month, thisMonth) > 0) setMonth(thisMonth);
+  }
 
   async function onFile(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -130,15 +138,22 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
             .map((day, i) => {
               if (!day) return <div key={`empty-${i}`} class="calendar-day calendar-out" />;
               const active = day >= state.firstDay && day <= today;
-              const marks = active ? dayStatus(state, day) : null;
-              const className = `calendar-day${day === today ? ' calendar-today' : ''}${active ? '' : ' calendar-inactive'}`;
+              const editable = editing && dayTasks(state, day, now).length > 0;
+              const status = dayStatus(state, day);
+              // В будущем дне видны только необязательные задания.
+              const marks = active || (day > today && TASKS.some((t) => status[t.id] === 'optional')) ? status : null;
+              const className = `calendar-day${day === today ? ' calendar-today' : ''}${active || editable ? '' : ' calendar-inactive'}`;
               const content = (
                 <>
                   <span class="calendar-num">{Number(day.slice(8))}</span>
                   {marks && (
                     <span class="calendar-marks">
                       {TASKS.map((t) => (
-                        <span key={t.id} class={`calendar-mark mark-${marks[t.id]}`} title={t.title}>
+                        <span
+                          key={t.id}
+                          class={`calendar-mark mark-${active || marks[t.id] === 'optional' ? marks[t.id] : 'off'}`}
+                          title={marks[t.id] === 'optional' ? `${t.title}: не обязательно` : t.title}
+                        >
                           <TaskIcon task={t} />
                         </span>
                       ))}
@@ -146,9 +161,9 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
                   )}
                 </>
               );
-              if (marking && forgottenTasks(state, day, now).length > 0) {
+              if (editable) {
                 return (
-                  <button key={day} type="button" class={`${className} calendar-markable`} onClick={() => setMarkDay(day)}>
+                  <button key={day} type="button" class={`${className} calendar-editable`} onClick={() => setEditDay(day)}>
                     {content}
                   </button>
                 );
@@ -177,8 +192,8 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
           ))}
         </div>
 
-        {/* Пока отмечают забытое, копия не нужна: на её месте подсказка, и всё помещается на экран. */}
-        {!marking && (
+        {/* Пока меняют задания по дням, копия не нужна: на её месте подсказка, и всё помещается на экран. */}
+        {!editing && (
           <div class="backup">
             <button class="backup-btn" type="button" onClick={onExport}>
               <span aria-hidden="true">💾</span> Сохранить копию
@@ -191,17 +206,19 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
           </div>
         )}
 
-        {marking ? (
-          <div class="marking">
-            <p class="marking-hint">Нажми на день в календаре и выбери, что Майя сделала. Зверьки придут, когда закроешь настройки.</p>
-            <button class="debug-entry debug-entry-on" type="button" onClick={() => setMarking(false)}>
-              Больше не отмечать
+        {editing ? (
+          <div>
+            <p class="editing-hint">
+              Нажми на день: отметь, что Майя сделала или что можно не делать. Зверьки придут, когда закроешь настройки.
+            </p>
+            <button class="debug-entry debug-entry-on" type="button" onClick={stopEditing}>
+              Готово
             </button>
           </div>
         ) : debug ? (
           <div class="debug-choice">
-            <button class="debug-entry debug-entry-on" type="button" onClick={() => setMarking(true)}>
-              ✏️ Отметить забытое
+            <button class="debug-entry debug-entry-on" type="button" onClick={() => setEditing(true)}>
+              📅 Задания по дням
             </button>
             <button class="debug-entry debug-entry-on" type="button" onClick={() => setOrdering(true)}>
               🎁 Кто придёт следующим
@@ -211,19 +228,19 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
             </button>
           </div>
         ) : (
-          <DebugLogin unlocked={unlocked} onUnlock={() => setUnlocked(true)} onEnter={onEnterDebug} onMark={() => setMarking(true)} onOrder={() => setOrdering(true)} />
+          <DebugLogin unlocked={unlocked} onUnlock={() => setUnlocked(true)} onEnter={onEnterDebug} onEditDays={() => setEditing(true)} onOrder={() => setOrdering(true)} />
         )}
       </section>
 
-      {markDay && (
-        <ForgottenDialog
-          day={markDay}
-          tasks={forgottenTasks(state, markDay, now)}
-          onMark={(taskIds) => {
-            onMarkForgotten(taskIds, markDay);
-            setMarkDay(null);
+      {editDay && (
+        <DayTasksDialog
+          day={editDay}
+          tasks={dayTasks(state, editDay, now)}
+          onSave={(changes) => {
+            onChangeDay(editDay, changes);
+            setEditDay(null);
           }}
-          onClose={() => setMarkDay(null)}
+          onClose={() => setEditDay(null)}
         />
       )}
     </div>
@@ -232,20 +249,20 @@ export function SettingsScreen({ state, now, onClose, onExport, onReplace, onMar
 
 /**
  * Вход в отладку: неприметная кнопка, по ней — поле пароля. Пароль — storage/debugMode.ts.
- * После пароля (unlocked) выбор: отметить забытое или заказать следующего зверька в настоящем зоопарке, или открыть отладочный.
+ * После пароля (unlocked) выбор: поменять задания по дням или заказать следующего зверька в настоящем зоопарке, или открыть отладочный.
  * Отладка нужна взрослым, поэтому кнопки здесь меньше 120 px.
  */
 function DebugLogin({
   unlocked,
   onUnlock,
   onEnter,
-  onMark,
+  onEditDays,
   onOrder,
 }: {
   unlocked: boolean;
   onUnlock: () => void;
   onEnter: () => Promise<void>;
-  onMark: () => void;
+  onEditDays: () => void;
   onOrder: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -284,8 +301,8 @@ function DebugLogin({
   if (unlocked) {
     return (
       <div class="debug-choice">
-        <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onMark}>
-          ✏️ Отметить забытое
+        <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onEditDays}>
+          📅 Задания по дням
         </button>
         <button class="debug-entry debug-entry-on" type="button" disabled={busy} onClick={onOrder}>
           🎁 Кто придёт следующим

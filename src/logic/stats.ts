@@ -5,13 +5,13 @@ import { RARITY_WEIGHT, SPECIES, findColoring, isRare, type ColoringConfig, type
 import { TASKS, type TaskId } from '../config/tasks';
 import type { DayKey, ZooState } from '../model/types';
 import { dayKey, nextDay } from './days';
-import { isRequired } from './rules';
+import { isOptional, isRequired, isScheduled } from './rules';
 
 /**
- * Отметка задания за день: сделано / пропущено / выходной задания (не сделано, и не надо) /
- * ни то ни другое (день не кончился, домашки не было).
+ * Отметка задания за день: сделано / пропущено / необязательное (взрослый разрешил не делать, и не сделано) /
+ * выходной задания (не сделано, и не надо) / ни то ни другое (день не кончился, домашки не было).
  */
-export type TaskMark = 'done' | 'missed' | 'off' | 'none';
+export type TaskMark = 'done' | 'missed' | 'optional' | 'off' | 'none';
 
 /**
  * Отметки всех заданий за день. Сделано — есть выполнение в этот день.
@@ -23,7 +23,8 @@ export function dayStatus(state: ZooState, day: DayKey): Record<TaskId, TaskMark
   for (const task of TASKS) {
     if (state.completions.some((c) => c.day === day && c.taskId === task.id)) marks[task.id] = 'done';
     else if (state.sicknessEvents.some((e) => e.day === day && e.taskId === task.id)) marks[task.id] = 'missed';
-    else if (task.daily && !isRequired(task, day)) marks[task.id] = 'off';
+    else if (isOptional(state, task.id, day)) marks[task.id] = 'optional';
+    else if (task.daily && !isScheduled(task, day)) marks[task.id] = 'off';
     else marks[task.id] = 'none';
   }
   return marks;
@@ -48,10 +49,10 @@ export function counters(state: ZooState, now: number): Counters {
   const byTask = Object.fromEntries(TASKS.map((t) => [t.id, 0])) as Record<TaskId, number>;
   for (const c of state.completions) byTask[c.taskId] += 1;
 
-  // Хороший день — выполнены все обязательные в этот день задания (выходной задания не нужен).
+  // Хороший день — выполнены все обязательные в этот день задания (выходной задания и необязательное не нужны).
   // Серия — хорошие дни подряд.
   const done = new Set(state.completions.map((c) => `${c.day}|${c.taskId}`));
-  const good = (day: DayKey) => TASKS.every((t) => !isRequired(t, day) || done.has(`${day}|${t.id}`));
+  const good = (day: DayKey) => TASKS.every((t) => !isRequired(state, t, day) || done.has(`${day}|${t.id}`));
 
   const today = dayKey(now);
   let run = 0;

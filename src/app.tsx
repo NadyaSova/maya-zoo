@@ -20,6 +20,7 @@ import {
   orderNextAnimal,
   placePrize,
   RuleError,
+  setOptional,
   toggleBlocky,
   undoableCompletion,
   undoLastReward,
@@ -36,6 +37,7 @@ import { openZooDb, type ZooDb } from './storage/db';
 import { DEBUG_DB_NAME, enterDebugMode, leaveDebugMode, setClockOffset, startupDbName } from './storage/debugMode';
 import { loadState, saveState } from './storage/repo';
 import { ask } from './ui/confirm';
+import type { DayChanges } from './ui/DayTasksDialog';
 import { DebugPanel } from './ui/DebugPanel';
 import { Enclosure } from './ui/Enclosure';
 import { HouseDialog } from './ui/HouseDialog';
@@ -252,16 +254,26 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
   }
 
   /**
-   * Забытые отметки за прошедший день (из настроек, по паролю): несколько заданий сразу, по очереди.
+   * Задания одного дня (из настроек, по паролю): необязательные и забытые отметки, несколько заданий сразу, по очереди.
+   * Сначала необязательные: новый зверёк за забытую отметку не должен тут же заболеть от возвращённого пропуска.
    * Сохраняется сразу, одним сохранением, а сцены ждут, пока закроют настройки: взрослый отмечает всё забытое,
    * закрывает настройки и отдаёт планшет Майе.
    */
-  function onMarkForgotten(taskIds: TaskId[], day: DayKey) {
+  function onChangeDay(day: DayKey, { done, optional }: DayChanges) {
     unlockAudio();
     const t = clock.now();
     let state = stateRef.current;
     const given: { reward: Reward; after: ZooState; prize: Prize | null }[] = [];
-    for (const taskId of taskIds) {
+    for (const { taskId, on } of optional) {
+      try {
+        state = setOptional(state, taskId, day, on, t, Math.random);
+      } catch (e) {
+        // Задание уже сделано; сюда попадаем только при гонке нажатий.
+        if (e instanceof RuleError) console.warn(e.message);
+        else throw e;
+      }
+    }
+    for (const taskId of done) {
       try {
         const { state: next, reward, prize } = markForgotten(state, taskId, day, t, Math.random);
         state = next;
@@ -272,7 +284,6 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
         else throw e;
       }
     }
-    if (given.length === 0) return;
     void commit(state);
     for (const g of given) showReward(g.reward, g.after, g.prize);
   }
@@ -572,7 +583,7 @@ function Zoo({ db, initial, debug }: { db: ZooDb; initial: ZooState; debug: bool
           onClose={() => setSettingsOpen(false)}
           onExport={onExport}
           onReplace={onReplace}
-          onMarkForgotten={onMarkForgotten}
+          onChangeDay={onChangeDay}
           onOrderNext={onOrderNext}
           onEnterDebug={onEnterDebug}
           onLeaveDebug={() => void onLeaveDebug()}

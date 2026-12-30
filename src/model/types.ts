@@ -111,6 +111,14 @@ export interface ZooState {
   nextAnimal: AnimalLook | null;
   /** Призы за каждые 25 зверьков (SPEC.md, «Призы за каждые 25 зверьков»), по порядку выдачи. */
   prizes: Prize[];
+  /** Задания, которые взрослый сделал необязательными на день (SPEC.md, «Задания по дням»). */
+  optionalTasks: OptionalTask[];
+}
+
+/** Задание, необязательное в этот день, прошедший или будущий: не сделано — не пропуск. */
+export interface OptionalTask {
+  day: DayKey;
+  taskId: TaskId;
 }
 
 /** Приз: лежанка или волшебный куб. */

@@ -1180,8 +1180,8 @@ body {
   border: 3px solid var(--btn-border);
 }
 
-/* Отмечаем забытое: день, где есть что отметить, — кнопка */
-.calendar-markable {
+/* Меняем задания по дням: день, где есть что поменять, — кнопка */
+.calendar-editable {
   border-color: #f08a24;
   color: inherit;
   font: inherit;
@@ -1189,7 +1189,7 @@ body {
   cursor: pointer;
 }
 
-.calendar-markable:active {
+.calendar-editable:active {
   background: var(--panel-bg);
 }
 
@@ -1217,10 +1217,16 @@ body {
 }
 
 /* Сделано — ярко; пропущено — красный кружок; ни то ни другое — еле видно;
-   выходной задания — пустое место */
+   необязательное — бледно в пунктирном кружке; выходной задания — пустое место */
 .mark-none {
   opacity: 0.15;
   filter: grayscale(1);
+}
+
+.mark-optional {
+  outline: 2px dashed var(--btn-text);
+  outline-offset: -1px;
+  opacity: 0.55;
 }
 
 .mark-off {
@@ -1542,33 +1548,61 @@ body {
   cursor: pointer;
 }
 
-/* После пароля: отметить забытое или открыть отладочный зоопарк */
+/* После пароля: задания по дням, следующий зверёк или открыть отладочный зоопарк */
 .debug-choice {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
 }
 
-/* Отмечаем забытое: подсказка вместо входа в отладку */
-.marking-hint {
+/* Меняем задания по дням: подсказка вместо входа в отладку */
+.editing-hint {
   margin: 0 0 10px;
   font-size: 18px;
   line-height: 1.3;
 }
 
-/* Окно «Что Майя сделала в этот день» (src/ui/ForgottenDialog.tsx): рамка и кнопки — как у .confirm */
-.forgotten-tasks {
+/* Окно «Задания дня» (src/ui/DayTasksDialog.tsx): рамка и кнопки — как у .confirm. По строке на задание,
+   столбцы у всех строк общие: чего у задания выбрать нельзя, на том месте пусто. */
+.day-tasks {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
 }
 
-/* Выбранное задание. Два класса — чтобы перебить цвета .confirm-btn, который ниже в файле */
-.confirm-btn.forgotten-chosen {
+.day-task-name {
+  grid-column: 1;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+/* Два класса — чтобы перебить .confirm-btn, который ниже в файле */
+.confirm-btn.day-choice {
+  min-width: 0;
+  min-height: 60px;
+  padding: 0 18px;
+  font-size: 20px;
+}
+
+.day-choice-done {
+  grid-column: 2;
+}
+
+.day-choice-optional {
+  grid-column: 3;
+}
+
+.day-tasks-hint {
+  margin: 16px 0;
+  font-size: 18px;
+  line-height: 1.3;
+  opacity: 0.75;
+}
+
+.confirm-btn.day-chosen {
   border-color: #f08a24;
   background: #ffd08a;
-  box-shadow: 0 0 0 4px #f08a24;
 }
 
 .confirm-btn:disabled {

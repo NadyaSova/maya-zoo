@@ -50,6 +50,7 @@ function filledState(): ZooState {
       { id: 'p2', kind: 'bed', look: 'strawberry', completionId: null, createdAt: NOW + 1, x: null, y: null },
       { id: 'p3', kind: 'cube', look: null, completionId: 'c2', createdAt: NOW + 2, x: 0.5, y: 0.1 },
     ],
+    optionalTasks: [{ day: '2026-12-05', taskId: 'hamster' }],
   };
 }
 
@@ -57,7 +58,7 @@ function filledState(): ZooState {
 function beforeCube() {
   const filled = filledState();
   const prizes = filled.prizes.filter((p) => p.kind === 'bed');
-  const plain: ZooState = { ...filled, prizes, animals: filled.animals.map((a) => ({ ...a, blocky: false, releasedAt: NOW, housedAt: null })) };
+  const plain: ZooState = { ...filled, prizes, optionalTasks: [], animals: filled.animals.map((a) => ({ ...a, blocky: false, releasedAt: NOW, housedAt: null })) };
   return { plain, old: { ...plain, animals: filled.animals.map(({ blocky: _, releasedAt: _r, housedAt: _h, ...a }) => a) } };
 }
 
@@ -78,6 +79,7 @@ describe('начальное состояние', () => {
       walkBonus: false,
       nextAnimal: null,
       prizes: [],
+      optionalTasks: [],
     });
   });
 
@@ -257,6 +259,17 @@ describe('проверка состояния', () => {
     const s = importState(JSON.stringify({ app: 'maya-zoo', exportedAt: new Date(NOW).toISOString(), state: version7(47, 3) }));
     expect(s.version).toBe(STATE_VERSION);
     expect(s.animals.filter(onMeadow)).toHaveLength(MEADOW_LIMIT);
+  });
+
+  it('формат 8 (до необязательных заданий) переводится в 9: необязательных нет', () => {
+    const { optionalTasks: _, ...v8 } = { ...filledState(), version: 8 };
+    expect(migrate(v8, NOW)).toEqual({ ...filledState(), optionalTasks: [] });
+  });
+
+  it('необязательное задание с неверными полями отклоняется', () => {
+    expect(broken({ optionalTasks: undefined })).toThrow(StateError);
+    expect(broken({ optionalTasks: [{ day: 'завтра', taskId: 'hamster' }] })).toThrow(StateError);
+    expect(broken({ optionalTasks: [{ day: '2026-12-05', taskId: 'sleep' }] })).toThrow(StateError);
   });
 
   it('зверёк и на поляне, и в домике, или нигде, или больной в домике — отклоняется', () => {
