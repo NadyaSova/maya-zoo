@@ -106,7 +106,7 @@ export function canComplete(state: ZooState, taskId: TaskId, now: number): boole
 /**
  * Выполнение задания. now — момент выполнения; для задания с таймером — момент окончания таймера.
  * Сначала обрабатываются пропуски, потом награда: больных больше, чем лекарств, — лекарство,
- * иначе новый зверёк. У задания с rewardSpecies награда — всегда зверёк этого вида.
+ * иначе новый зверёк. У задания с rewardSpecies новый зверёк — всегда этого вида.
  * Если ждёт отменённый зверёк (nextAnimal), новый зверёк получает его вид и раскраску, и ожидание снимается;
  * у задания с rewardSpecies — только если вид тот же.
  * Если таймер был запущен для этого задания, он снимается.
@@ -127,7 +127,7 @@ export function completeTask(
 
   const s = processMissedDays(state, now, rng);
   const sick = s.animals.filter((a) => a.sick).length;
-  const given = giveReward(s, task, dayKey(now), now, rng, task.rewardSpecies === null && sick > s.medicines);
+  const given = giveReward(s, task, dayKey(now), now, rng, sick > s.medicines);
   const timer = given.state.activeTimer;
   return { ...given, state: { ...given.state, activeTimer: timer?.taskId === taskId ? null : timer } };
 }

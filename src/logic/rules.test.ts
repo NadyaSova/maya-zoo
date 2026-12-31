@@ -366,17 +366,23 @@ describe('награда', () => {
     }
   });
 
-  it('за хомяка — всегда хомяк, даже когда больных больше, чем лекарств', () => {
-    const { state, reward: r } = completeTask(zoo(0, { sick: 3 }), 'hamster', at(2026, 12, 6, 18), rng());
-    expect(r.kind).toBe('animal');
-    expect(state.medicines).toBe(0);
+  it('за хомяка — лекарство, когда больных больше, чем лекарств', () => {
+    const { state, reward: r } = completeTask(zoo(0, { sick: 3, medicines: 2 }), 'hamster', today, rng());
+    expect(r).toEqual({ kind: 'medicine' });
+    expect(state.medicines).toBe(3);
+    expect(state.animals).toHaveLength(3);
+  });
+
+  it('за хомяка — хомяк, когда лекарств хватает на всех больных', () => {
+    const { state, reward: r } = completeTask(zoo(0, { sick: 3, medicines: 3 }), 'hamster', today, rng());
+    expect(state.medicines).toBe(3);
     expect(state.animals.find((a) => r.kind === 'animal' && a.id === r.animalId)).toMatchObject({ species: 'hamster', sick: false });
   });
 
   it('за хомяка — хомяк, даже если хомяков уже больше всех', () => {
-    let s = zoo(0);
+    // Пропущенные душ и посуда за эти дни заражают хомяков; лекарств хватает на всех, поэтому приходят новые.
+    let s = zoo(0, { medicines: 100 });
     for (let d = 6; d <= 15; d++) s = completeTask(s, 'hamster', at(2026, 12, d, 18), rng(d)).state;
-    // Пропущенные душ и посуда за эти дни заражали хомяков, но новые приходили всё равно.
     expect(s.animals).toHaveLength(10);
     expect(s.animals.every((a) => a.species === 'hamster')).toBe(true);
   });
@@ -752,7 +758,7 @@ describe('режим прогулки', () => {
 
   it('за хомяка (таймер) — тоже: час от окончания таймера', () => {
     const end = at(2026, 12, 8, 19);
-    const s = completeTask(zoo(29), 'hamster', end, rng()).state;
+    const s = completeTask({ ...zoo(29), lastProcessedDay: '2026-12-07' }, 'hamster', end, rng()).state;
     expect(s.walkMode?.until).toBe(end + HOUR);
   });
 
@@ -881,7 +887,7 @@ describe('призы за каждые 25 зверьков', () => {
 
   it('хомяк за «Покормить хомяка» тоже даёт приз — в момент окончания таймера', () => {
     const end = at(2026, 12, 8, 19);
-    const r = completeTask(zoo(21, { sick: 3 }), 'hamster', end, rng());
+    const r = completeTask({ ...zoo(24), lastProcessedDay: '2026-12-07' }, 'hamster', end, rng());
     expect(r.reward.kind).toBe('animal');
     expect(r.prize).toMatchObject({ kind: 'bed', createdAt: end });
   });
